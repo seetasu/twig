@@ -1,0 +1,6 @@
+# Python 3.10+; these packages are already bundled under vendor/.
+# Optional reinstall into vendor/: python3 -m pip install --target vendor -r requirements.txt
+markdown-it-py==3.0.0
+mdurl==0.1.2
+linkify-it-py==2.0.3
+uc-micro-py==1.0.3

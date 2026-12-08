@@ -1,0 +1,20 @@
+{
+  "name": "chatbranch-desktop",
+  "productName": "Twig",
+  "version": "1.1.1",
+  "private": true,
+  "description": "Twig desktop client with branching conversations and pluggable model providers",
+  "main": "src/main.js",
+  "author": "Twig",
+  "license": "MIT",
+  "engines": {
+    "node": "22.x || 24.x"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.6.1"
+  },
+  "dependencies": {
+    "markdown-it": "14.1.0"
+  }
+}

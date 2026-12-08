@@ -1,0 +1,3577 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><script>if(location.protocol==="file:" && !(window.chatbranchDesktop&&window.chatbranchDesktop.isDesktop))location.replace("./会话记录/index.html")</script>
+<script>
+/* 桌面内测版：把同源 fetch 适配为白名单 IPC，无需本地 HTTP 服务、令牌或自定义协议。 */
+(function () {
+  if (!(window.chatbranchDesktop && window.chatbranchDesktop.isDesktop)) return;
+  var desktop = window.chatbranchDesktop;
+  var encoder = new TextEncoder();
+
+  function localPath(input) {
+    try {
+      var url = new URL(typeof input === 'string' ? input : String((input && input.url) || ''), location.href);
+      if (url.origin !== location.origin) return null;
+      return url.pathname || '/';
+    } catch (e) { return null; }
+  }
+  function parseBody(init) {
+    if (!init || !init.body) return {};
+    try { return typeof init.body === 'string' ? JSON.parse(init.body) : {}; } catch (e) { return {}; }
+  }
+  function toResponse(result) {
+    var headers = Object.assign({}, result.headers || {});
+    var body = result.body;
+    var type = String(headers['Content-Type'] || '');
+    if (body == null) body = {};
+    else if (body instanceof Uint8Array || (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(body))) { /* 二进制原样传递 */ }
+    else if (typeof body === 'string') { /* 文本原样传递，绝不再 JSON.stringify 加引号 */ }
+    else if (type.indexOf('application/json') >= 0) body = JSON.stringify(body);
+    else body = String(body);
+    return new Response(body, { status: result.status || 200, headers: headers });
+  }
+  function streamFetch(init) {
+    var id = (window.crypto && window.crypto.randomUUID) ? window.crypto.randomUUID() : ('s-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+    var canceled = false, controllerRef = null, cleanup = null;
+    function cancel() {
+      if (canceled) return;
+      canceled = true;
+      desktop.invoke('api:streamCancel', { id: id }).catch(function () {});
+      if (controllerRef) { try { controllerRef.error(new DOMException('Aborted', 'AbortError')); } catch (e) {} }
+      if (cleanup) cleanup();
+    }
+    var stream = new ReadableStream({
+      start: function (controller) {
+        controllerRef = controller;
+        cleanup = desktop.onStream(id, function (name, payload) {
+          if (canceled) return;
+          if (name === '__end__') {
+            canceled = true;
+            if (cleanup) cleanup();
+            try { controller.close(); } catch (e) {}
+            return;
+          }
+          try {
+            controller.enqueue(encoder.encode('event: ' + name + '\ndata: ' + JSON.stringify(payload || {}) + '\n\n'));
+          } catch (e) { /* 流已关闭 */ }
+        });
+        desktop.invoke('api:streamAsk', Object.assign({}, parseBody(init), { id: id })).catch(function (error) {
+          if (canceled) return;
+          try {
+            controller.enqueue(encoder.encode('event: error\ndata: ' + JSON.stringify({ error: String((error && error.message) || '生成失败，请稍后重试') }) + '\n\n'));
+            controller.close();
+          } catch (e) { /* noop */ }
+          canceled = true;
+          if (cleanup) cleanup();
+        });
+        if (init && init.signal) {
+          if (init.signal.aborted) cancel();
+          else init.signal.addEventListener('abort', cancel, { once: true });
+        }
+      },
+      cancel: cancel
+    });
+    return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' } });
+  }
+
+  window.fetch = function (input, init) {
+    var pathname = localPath(input);
+    if (!pathname) {
+      // 桌面版只允许白名单本地接口；外部网页请在系统浏览器打开，避免网页取得历史/账户能力。
+      return Promise.reject(new Error('桌面版不允许外部网络请求'));
+    }
+    if (pathname === '/ask-stream') return Promise.resolve(streamFetch(init));
+    if (pathname === '/favicon.ico') return Promise.resolve(new Response(null, { status: 204 }));
+    if (pathname === '/' || pathname === '/index.html') {
+      return desktop.invoke('api:html').then(function (html) {
+        return new Response(html, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      });
+    }
+    var query = '';
+    if (typeof input === 'string') { var i = input.indexOf('?'); if (i >= 0) query = input.slice(i); }
+    return desktop.invoke('api:call', {
+      path: pathname + query,
+      method: (init && init.method) || 'GET',
+      body: parseBody(init)
+    }).then(toResponse).catch(function (error) {
+      return toResponse({ status: 502, body: { error: String((error && error.message) || '本地请求失败') } });
+    });
+  };
+})();
+</script>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='b' gradientUnits='userSpaceOnUse' x1='0' y1='0' x2='64' y2='64'%3E%3Cstop offset='0%25' stop-color='%231A2A24'/%3E%3Cstop offset='100%25' stop-color='%230D1613'/%3E%3C/linearGradient%3E%3ClinearGradient id='g' gradientUnits='userSpaceOnUse' x1='12' y1='52' x2='54' y2='10'%3E%3Cstop offset='0%25' stop-color='%23C89F52'/%3E%3Cstop offset='58%25' stop-color='%23DFBC76'/%3E%3Cstop offset='100%25' stop-color='%23F2D89E'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14.5' fill='url(%23b)'/%3E%3Cg transform='translate(6.4 6.4) scale(0.8)'%3E%3Cpath d='M6.7 53.7 L38.26 23.26 L40.74 25.74 L10.3 57.3 Z' fill='url(%23g)'/%3E%3Cpath d='M18.5 45.5 C26.6 37.4, 27.6 26.8, 25.0 16.8' stroke='url(%23g)' stroke-width='4.0' stroke-linecap='butt'/%3E%3Cpath d='M18.5 45.5 C26.6 37.4, 37.2 36.4, 47.2 39.0' stroke='url(%23g)' stroke-width='4.0' stroke-linecap='butt'/%3E%3Cpath d='M47.5 4.9 C48.75 11.65, 52.35 15.25, 59.1 16.5 C52.35 17.75, 48.75 21.35, 47.5 28.1 C46.25 21.35, 42.65 17.75, 35.9 16.5 C42.65 15.25, 46.25 11.65, 47.5 4.9 Z' fill='url(%23g)'/%3E%3C/g%3E%3C/svg%3E" />
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Twig · 引用、分支与合流</title>
+  <script>
+    /* Use bundled Markdown rendering and system fonts; no external font requests. */
+    document.write('<script src="./vendor/markdown-it.min.js"><\/script>');
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      background: var(--background, #ffffff);
+      color: var(--foreground, #09090b);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      overflow: hidden;
+    }
+
+    /* Scoped shadcn-inspired minimalist light palette */
+    .bl-app {
+      --bl-lane-a: #ffffff;
+      --bl-lane-b: #f9f9fb;
+      --bl-surface: #ffffff;
+      --bl-subtle: #f4f4f5;
+      --bl-border: #e4e4e7;
+      --bl-border-soft: #efefef;
+      --bl-border-strong: #d4d4d8;
+      --bl-ink: #09090b;
+      --bl-ink-secondary: #3f3f46;
+      --bl-ink-muted: #71717a;
+      --bl-ink-faint: #a1a1aa;
+      --bl-user-bg: #eef2ff;
+      --bl-user-border: #e0e7ff;
+      --bl-user-ink: #1e1b4b;
+      --bl-ai-bg: #ffffff;
+      --bl-ai-border: #e4e4e7;
+      --bl-primary: #18181b;
+      --bl-primary-hover: #27272a;
+      --bl-primary-fg: #fafafa;
+      --bl-line: #52525b;
+      --bl-line-soft: #a1a1aa;
+      --bl-line-merge: #6366f1;
+      --bl-ring: rgba(24, 24, 27, 0.12);
+      --bl-shadow-xs: 0 1px 2px rgba(9, 9, 11, 0.04);
+      --bl-shadow-sm: 0 2px 6px -1px rgba(9, 9, 11, 0.05), 0 1px 2px -1px rgba(9, 9, 11, 0.03);
+      --bl-shadow-md: 0 10px 28px -6px rgba(9, 9, 11, 0.11), 0 2px 6px -2px rgba(9, 9, 11, 0.04);
+      --bl-shadow-lg: 0 18px 42px -10px rgba(9, 9, 11, 0.16), 0 4px 12px -4px rgba(9, 9, 11, 0.06);
+
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 780px;
+      background: #ffffff;
+      color: var(--bl-ink);
+      position: relative;
+      overflow: hidden;
+      border: 1px solid var(--bl-border);
+      border-radius: 12px;
+    }
+
+    .bl-app.is-standalone {
+      border: none;
+      border-radius: 0;
+    }
+
+    /* ========================
+       TOP BAR
+       ======================== */
+    .bl-topbar {
+      height: 50px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--bl-border);
+      z-index: 40;
+      gap: 12px;
+    }
+
+    .bl-brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .bl-logo {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: transparent;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+
+    .bl-brand-name {
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: var(--bl-ink);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .bl-brand-sep {
+      width: 1px;
+      height: 14px;
+      background: var(--bl-border);
+      flex-shrink: 0;
+    }
+
+    .bl-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .bl-meta-pill {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--bl-ink-muted);
+      background: var(--bl-subtle);
+      border: 1px solid var(--bl-border);
+      padding: 2px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    /* Two-level Zoom Switcher */
+    .bl-segmented {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px;
+      background: var(--bl-subtle);
+      border: 1px solid var(--bl-border);
+      border-radius: 9px;
+      gap: 2px;
+    }
+
+    .bl-seg-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--bl-ink-muted);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 4px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.16s ease;
+      white-space: nowrap;
+    }
+
+    .bl-seg-btn:hover {
+      color: var(--bl-ink);
+    }
+
+    .bl-seg-btn.active {
+      background: #ffffff;
+      color: var(--bl-ink);
+      box-shadow: var(--bl-shadow-xs);
+    }
+
+    .bl-kbd {
+      font-size: 10px;
+      font-weight: 500;
+      color: var(--bl-ink-faint);
+      background: #f4f4f5;
+      border: 1px solid var(--bl-border);
+      border-radius: 4px;
+      padding: 0 4px;
+      line-height: 15px;
+    }
+
+    .bl-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .bl-btn {
+      appearance: none;
+      border: 1px solid var(--bl-border);
+      background: #ffffff;
+      color: var(--bl-ink);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: all 0.14s ease;
+      white-space: nowrap;
+      box-shadow: var(--bl-shadow-xs);
+    }
+
+    .bl-btn:hover {
+      background: var(--bl-subtle);
+      border-color: var(--bl-border-strong);
+    }
+
+    .bl-btn-ghost {
+      border-color: transparent;
+      background: transparent;
+      box-shadow: none;
+      color: var(--bl-ink-muted);
+    }
+
+    .bl-btn-ghost:hover {
+      background: var(--bl-subtle);
+      color: var(--bl-ink);
+    }
+
+    .bl-btn-primary {
+      background: var(--bl-primary);
+      border-color: var(--bl-primary);
+      color: var(--bl-primary-fg);
+      box-shadow: var(--bl-shadow-sm);
+    }
+
+    .bl-btn-primary:hover {
+      background: var(--bl-primary-hover);
+    }
+
+    /* Hint strip */
+    .bl-hint {
+      height: 28px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      background: #fcfcfd;
+      border-bottom: 1px solid var(--bl-border-soft);
+      font-size: 11.5px;
+      color: var(--bl-ink-muted);
+      z-index: 30;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    .bl-hint-group {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .bl-hint-dot {
+      display: inline-block;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--bl-ink-faint);
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+
+    /* ========================
+       UNIFIED 2D SCROLL VIEWPORT
+       ======================== */
+    .bl-viewport {
+      flex: 1;
+      position: relative;
+      overflow: auto;
+      background: #ffffff;
+    }
+
+    .bl-viewport::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    .bl-viewport::-webkit-scrollbar-thumb {
+      background: #d4d4d8;
+      border-radius: 999px;
+    }
+    .bl-viewport::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    /* Outer sizing box that shrinks cleanly in Overview mode */
+    .bl-zoom-sizer {
+      position: relative;
+      min-width: 100%;
+      min-height: 100%;
+    }
+
+    /* Actual full-scale canvas (transformed smoothly to fixed overview scale) */
+    .bl-board {
+      position: relative;
+      display: flex;
+      align-items: stretch;
+      min-height: 100%;
+      width: max-content;
+      transform-origin: 0 0;
+    }
+
+    /* Promote to its own layer only while the overview scale transform is active */
+    .bl-app.mode-overview .bl-board {
+      will-change: transform;
+    }
+
+    /* Orthogonal SVG Connector Layer */
+    .bl-svg-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 8;
+      overflow: visible;
+    }
+
+    /* ========================
+       LANE (SINGLE SEQUENTIAL BRANCH COLUMN)
+       ======================== */
+    .bl-lane {
+      flex: 0 0 420px;
+      width: 420px;
+      min-height: 100%;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      border-right: 1px solid #f1f1f4;
+      transition: background-color 0.2s ease;
+    }
+
+    /* Alternating ultra-subtle lane tint just like the sketch */
+    .bl-lane:nth-child(odd) {
+      background: var(--bl-lane-a);
+    }
+    .bl-lane:nth-child(even) {
+      background: var(--bl-lane-b);
+    }
+
+    .bl-lane.is-selected {
+      background: #f5f6ff !important;
+    }
+
+    /* Sticky minimal lane header (stays quiet at top while scrolling vertically) */
+    .bl-lane-head {
+      position: sticky;
+      top: 0;
+      flex-shrink: 0;
+      z-index: 20;
+      height: 44px;
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid #f0f0f3;
+      transition: opacity 0.18s ease;
+    }
+
+    .bl-lane:nth-child(even) .bl-lane-head {
+      background: rgba(249, 249, 251, 0.95);
+    }
+
+    .bl-lane.is-selected .bl-lane-head {
+      background: rgba(245, 246, 255, 0.95);
+    }
+
+    .bl-app.mode-overview .bl-lane-head,
+    .bl-app.mode-overview .bl-collapsed-top {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* shadcn checkbox */
+    .bl-check {
+      width: 15px;
+      height: 15px;
+      border-radius: 4px;
+      border: 1.5px solid var(--bl-border-strong);
+      background: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: all 0.14s ease;
+    }
+
+    .bl-check:hover {
+      border-color: var(--bl-ink);
+    }
+
+    .bl-check.checked {
+      background: var(--bl-primary);
+      border-color: var(--bl-primary);
+      color: #ffffff;
+    }
+
+    .bl-lane-code {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--bl-ink-faint);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+
+    .bl-lane-title-input {
+      flex: 1;
+      min-width: 0;
+      border: 1px solid transparent;
+      background: transparent;
+      font-family: inherit;
+      font-size: 12.8px;
+      font-weight: 600;
+      color: var(--bl-ink);
+      padding: 2px 5px;
+      margin: -2px -5px;
+      border-radius: 5px;
+      outline: none;
+    }
+
+    .bl-lane-title-input:hover {
+      background: rgba(9, 9, 11, 0.04);
+    }
+
+    .bl-lane-title-input:focus {
+      background: #ffffff;
+      border-color: var(--bl-border-strong);
+    }
+
+    .bl-model-pill {
+      appearance: none;
+      border: 1px solid var(--bl-border);
+      background: #ffffff;
+      color: var(--bl-ink-muted);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 500;
+      padding: 2px 18px 2px 7px;
+      border-radius: 6px;
+      cursor: pointer;
+      outline: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 4px center;
+      flex-shrink: 0;
+    }
+
+    .bl-model-pill:hover {
+      border-color: var(--bl-border-strong);
+      color: var(--bl-ink);
+    }
+
+    /* Lane content flow — offset vertically to align with parent answer! */
+    .bl-lane-body {
+      padding: 20px 24px 100px;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      z-index: 2;
+    }
+
+    /* Vertical spacer computed dynamically from parent answer's Y position */
+    .bl-lane-spacer {
+      flex-shrink: 0;
+      width: 100%;
+    }
+
+    /* The actual conversation thread inside this lane */
+    .bl-thread {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      position: relative;
+    }
+
+    /* Subtle branch origin tag directly above-left of the first user question (never collides with right connector dot) */
+    .bl-origin-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      align-self: flex-start;
+      font-size: 11px;
+      color: var(--bl-ink-muted);
+      margin-bottom: -4px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.88);
+      border: 1px solid var(--bl-border);
+      cursor: pointer;
+      transition: all 0.14s ease;
+      max-width: 72%;
+    }
+
+    .bl-origin-tag:hover {
+      border-color: var(--bl-ink);
+      color: var(--bl-ink);
+    }
+
+    .bl-origin-tag.is-merge {
+      border-color: #c7d2fe;
+      background: #eef2ff;
+      color: #3730a3;
+    }
+
+    .bl-origin-quote {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 220px;
+    }
+
+    /* Turn wrapper: User + AI pair */
+    .bl-turn {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      position: relative;
+    }
+
+    /* User question bubble — right aligned, soft indigo-slate tint echoing user's wireframe */
+    .bl-user-msg {
+      align-self: flex-end;
+      max-width: 86%;
+      background: var(--bl-user-bg);
+      border: 1px solid var(--bl-user-border);
+      color: var(--bl-user-ink);
+      padding: 9px 13px;
+      border-radius: 11px 11px 3px 11px;
+      font-size: 13px;
+      line-height: 1.56;
+      font-weight: 450;
+      position: relative;
+      box-shadow: var(--bl-shadow-xs);
+    }
+
+    /* AI answer block — clean shadcn neutral card */
+    .bl-ai-msg {
+      width: 100%;
+      background: var(--bl-ai-bg);
+      border: 1px solid var(--bl-ai-border);
+      border-radius: 11px;
+      padding: 14px 15px 11px;
+      box-shadow: var(--bl-shadow-xs);
+      position: relative;
+      transition: border-color 0.16s ease, box-shadow 0.18s ease;
+    }
+
+    .bl-ai-msg:hover {
+      border-color: var(--bl-border-strong);
+      box-shadow: var(--bl-shadow-sm);
+    }
+
+    .bl-ai-msg.is-pulse {
+      animation: msgPulse 0.9s ease;
+    }
+
+    @keyframes msgPulse {
+      0% { box-shadow: 0 0 0 0 rgba(24, 24, 27, 0.25); border-color: #18181b; }
+      50% { box-shadow: 0 0 0 5px rgba(24, 24, 27, 0.08); border-color: #18181b; }
+      100% { box-shadow: var(--bl-shadow-xs); border-color: var(--bl-ai-border); }
+    }
+
+    .bl-ai-content {
+      font-size: 13.1px;
+      line-height: 1.66;
+      color: #18181b;
+      user-select: text;
+    }
+
+    .bl-ai-content p {
+      margin-bottom: 8px;
+    }
+
+    .bl-ai-content p:last-child {
+      margin-bottom: 0;
+    }
+
+    .bl-ai-content ul {
+      padding-left: 16px;
+      margin: 5px 0 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .bl-ai-content li {
+      color: #27272a;
+    }
+
+    .bl-ai-content strong {
+      font-weight: 600;
+      color: #09090b;
+    }
+
+    /* 流式/停止/失败态共用的安全富文本排版（与后端 markdown-it-py 结果一致） */
+    .bl-ai-content.rich ol {
+      padding-left: 18px;
+      margin: 5px 0 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .bl-ai-content.rich h1, .bl-ai-content.rich h2, .bl-ai-content.rich h3,
+    .bl-ai-content.rich h4, .bl-ai-content.rich h5, .bl-ai-content.rich h6 {
+      font-weight: 600;
+      line-height: 1.4;
+      margin: 8px 0 5px;
+      color: var(--bl-ink);
+    }
+    .bl-ai-content.rich h1 { font-size: 15px; }
+    .bl-ai-content.rich h2 { font-size: 14px; }
+    .bl-ai-content.rich h3, .bl-ai-content.rich h4,
+    .bl-ai-content.rich h5, .bl-ai-content.rich h6 { font-size: 13.1px; }
+    .bl-ai-content.rich blockquote {
+      margin: 6px 0;
+      padding: 6px 9px;
+      border-radius: 6px;
+      background: var(--bl-subtle);
+      color: var(--bl-ink-secondary);
+    }
+    .bl-ai-content.rich blockquote p { margin: 0; }
+    .bl-ai-content.rich pre {
+      margin: 7px 0;
+      padding: 8px 9px;
+      overflow-x: auto;
+      background: #fafafa;
+      border: 1px solid var(--bl-border);
+      border-radius: 6px;
+      font-size: 12px;
+      line-height: 1.55;
+    }
+    .bl-ai-content.rich code {
+      background: var(--bl-subtle);
+      border-radius: 4px;
+      padding: 1px 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+    }
+    .bl-ai-content.rich pre code { background: transparent; padding: 0; }
+    .bl-ai-content.rich a { color: #245e8b; text-decoration: underline; }
+
+    /* Inline mini metrics block */
+    .bl-mini-table {
+      margin: 8px 0 9px;
+      border: 1px solid #ececef;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #fafafa;
+    }
+
+    .bl-mini-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px;
+      font-size: 12px;
+      border-bottom: 1px solid #f1f1f4;
+      gap: 8px;
+    }
+
+    .bl-mini-row:last-child {
+      border-bottom: none;
+    }
+
+    /* Inline phrase that has already been branched */
+    .bl-branch-phrase {
+      background: #f4f4f5;
+      border-bottom: 1.5px dashed #71717a;
+      padding: 0 3px;
+      border-radius: 3px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+
+    .bl-branch-phrase:hover {
+      background: #e4e4e7;
+      border-bottom-color: #09090b;
+    }
+
+    .bl-ai-foot {
+      margin-top: 9px;
+      padding-top: 7px;
+      border-top: 1px solid #f4f4f5;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .bl-ai-model {
+      font-size: 11px;
+      color: var(--bl-ink-faint);
+    }
+
+    .bl-branch-trigger {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--bl-ink-muted);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 3px 7px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: all 0.14s ease;
+    }
+
+    .bl-branch-trigger:hover {
+      background: var(--bl-subtle);
+      border-color: var(--bl-border);
+      color: var(--bl-ink);
+    }
+
+    /* Inline follow-up composer directly below the last message of each lane */
+    .bl-composer {
+      margin-top: 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: opacity 0.18s ease;
+    }
+
+    .bl-app.mode-overview .bl-composer {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* Pending quote preview mounted above the inline composer */
+    .bl-composer-quote {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      padding: 4px 5px 4px 9px;
+      background: #ffffff;
+      border: 1px solid var(--bl-border);
+      border-radius: 6px;
+      box-shadow: var(--bl-shadow-xs);
+      color: var(--bl-ink-muted);
+      font-size: 11px;
+      line-height: 1.4;
+    }
+
+    .bl-composer-quote-text {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .bl-composer-quote-clear {
+      appearance: none;
+      flex-shrink: 0;
+      border: none;
+      background: transparent;
+      color: var(--bl-ink-faint);
+      font-family: inherit;
+      font-size: 15px;
+      line-height: 1;
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.14s ease;
+    }
+
+    .bl-composer-quote-clear:hover {
+      background: var(--bl-subtle);
+      color: var(--bl-ink);
+    }
+
+    .bl-quick-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .bl-quick-chip {
+      appearance: none;
+      border: 1px solid var(--bl-border);
+      background: rgba(255, 255, 255, 0.9);
+      color: var(--bl-ink-muted);
+      font-family: inherit;
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+
+    .bl-quick-chip:hover {
+      border-color: var(--bl-ink);
+      color: var(--bl-ink);
+      background: #ffffff;
+    }
+
+    .bl-input-wrap {
+      display: flex;
+      align-items: flex-end;
+      gap: 6px;
+      background: #ffffff;
+      border: 1px solid var(--bl-border);
+      border-radius: 10px;
+      padding: 6px 6px 6px 11px;
+      box-shadow: var(--bl-shadow-xs);
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .bl-input-wrap:focus-within {
+      border-color: #18181b;
+      box-shadow: 0 0 0 3px var(--bl-ring);
+    }
+
+    .bl-textarea {
+      flex: 1;
+      border: none;
+      outline: none;
+      resize: none;
+      background: transparent;
+      font-family: inherit;
+      font-size: 12.6px;
+      line-height: 1.45;
+      color: var(--bl-ink);
+      min-height: 20px;
+      max-height: 80px;
+    }
+
+    .bl-textarea::placeholder {
+      color: var(--bl-ink-faint);
+    }
+
+    .bl-send-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      border: none;
+      background: var(--bl-primary);
+      color: var(--bl-primary-fg);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.14s ease;
+    }
+
+    .bl-send-btn:hover {
+      background: var(--bl-primary-hover);
+    }
+
+    /* ========================
+       OVERVIEW CAPTION OVERLAY LAYER
+       Rendered in unscaled screen coordinates so captions are crystal-clear when zoomed out!
+       ======================== */
+    .bl-caption-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 25;
+      opacity: 0;
+      transition: opacity 0.22s ease;
+    }
+
+    .bl-app.mode-overview .bl-caption-layer {
+      opacity: 1;
+    }
+
+    .bl-app.mode-overview .bl-lane-body {
+      pointer-events: none;
+    }
+
+    .bl-app.mode-overview .bl-ai-content,
+    .bl-app.mode-overview .bl-user-msg {
+      opacity: 0.55;
+    }
+
+    /* ========================
+       TEXT SELECTION POPOVER
+       ======================== */
+    .bl-sel-pop {
+      position: fixed;
+      z-index: 120;
+      display: none;
+      padding: 4px;
+      background: var(--bl-primary);
+      color: var(--bl-primary-fg);
+      border-radius: 9px;
+      box-shadow: var(--bl-shadow-lg);
+      transform: translate(-50%, -100%);
+    }
+
+    .bl-sel-pop.visible {
+      display: inline-flex;
+      animation: popUp 0.13s ease;
+    }
+
+    @keyframes popUp {
+      from { opacity: 0; transform: translate(-50%, -92%) scale(0.96); }
+      to { opacity: 1; transform: translate(-50%, -100%) scale(1); }
+    }
+
+    .bl-sel-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: #fafafa;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .bl-sel-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    .bl-sel-divider {
+      width: 1px;
+      height: 16px;
+      background: rgba(255, 255, 255, 0.16);
+      margin: 0 2px;
+      flex-shrink: 0;
+    }
+
+    /* ========================
+       FLOATING MERGE DOCK
+       ======================== */
+    .bl-merge-dock {
+      position: absolute;
+      left: 50%;
+      bottom: 18px;
+      transform: translate(-50%, 16px);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 45;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--bl-border-strong);
+      border-radius: 12px;
+      padding: 8px 10px 8px 14px;
+      box-shadow: var(--bl-shadow-lg);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      max-width: calc(100% - 32px);
+      transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .bl-merge-dock.visible {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translate(-50%, 0);
+    }
+
+    .bl-merge-chips {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      max-width: 320px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .bl-merge-chip {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--bl-ink-secondary);
+      background: var(--bl-subtle);
+      border: 1px solid var(--bl-border);
+      padding: 3px 8px;
+      border-radius: 6px;
+      white-space: nowrap;
+      max-width: 130px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Toast */
+    .bl-toast {
+      position: absolute;
+      top: 58px;
+      left: 50%;
+      transform: translate(-50%, -8px);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 60;
+      background: var(--bl-primary);
+      color: var(--bl-primary-fg);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 7px 14px;
+      border-radius: 999px;
+      box-shadow: var(--bl-shadow-md);
+      transition: all 0.18s ease;
+      white-space: nowrap;
+    }
+
+    .bl-toast.visible {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    /* Typing dots */
+    .bl-typing {
+      display: inline-flex;
+      gap: 4px;
+      padding: 4px 2px;
+    }
+
+    .bl-typing span {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #a1a1aa;
+      animation: blBlink 1.1s infinite ease-in-out;
+    }
+    .bl-typing span:nth-child(2) { animation-delay: 0.18s; }
+    .bl-typing span:nth-child(3) { animation-delay: 0.36s; }
+    @keyframes blBlink {
+      0%, 80%, 100% { opacity: 0.25; transform: scale(0.85); }
+      40% { opacity: 1; transform: scale(1); }
+    }
+
+    .bl-app:not(.mode-overview) .bl-board { margin-inline: auto; }
+    .bl-board { transition: none; min-height: 0; }
+    .bl-lane { flex-basis: 460px; width: 460px; }
+    .bl-lane-spacer { transition: none; }
+    .bl-lane-body { padding:20px 22px 100px; }
+    .bl-ai-msg { width:100%; }
+    .bl-origin-tag { max-width:90%; }
+    .bl-draft { align-self:flex-end; width:90%; max-width:90%; padding:14px; border-radius:12px; }
+    .bl-draft-quote { font-size:11px; line-height:1.6; color:#4b4b73; margin-bottom:10px; overflow-wrap:anywhere; }
+    .bl-user-msg:not(.bl-draft) .bl-draft-quote { display:block; max-width:100%; margin:0 0 6px; padding:3px 8px; border:1px solid var(--bl-border-soft); border-radius:6px; background:rgba(255,255,255,.7); color:var(--bl-ink-muted); font-size:11px; line-height:1.45; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .bl-draft textarea { display:block; width:100%; min-height:92px; resize:vertical; border:0; border-radius:5px; background:transparent; font:inherit; color:inherit; line-height:1.6; outline:none; }
+    .bl-draft-actions { display:flex; justify-content:flex-end; gap:6px; margin-top:12px; }
+    .bl-draft .bl-quick-row { margin-top:8px; }
+    .bl-merge-turn .bl-user-msg { border-color:#a7dfbd; }
+    .bl-merge-note { color:#15803d; font-size:11px; margin-bottom:5px; }
+    .bl-merge-spacer { height:0; flex-shrink:0; }
+    .bl-user-msg.is-pulse { animation:msgPulse .9s ease; }
+    .bl-app.mode-overview .bl-ai-msg { background:#e4e4e7; border-color:#e4e4e7; box-shadow:none; height:80px; min-height:80px; max-height:80px; padding:0; overflow:hidden; }
+    .bl-app.mode-overview .bl-ai-msg > * { display:none; }
+    /* Overview only: user bubble (incl. draft) is a flat block that fills the column, no text placeholder */
+    .bl-app.mode-overview .bl-user-msg,
+    .bl-app.mode-overview .bl-user-msg.bl-draft { opacity:1; color:transparent; height:48px; min-height:48px; max-height:48px; padding:0; align-self:stretch; width:100%; max-width:none; }
+    .bl-app.mode-overview .bl-user-msg > * { display:none; }
+    .bl-app.mode-overview .bl-origin-tag { visibility:hidden; }
+    .bl-app.mode-overview .bl-lane-body { pointer-events:auto; }
+    .bl-app.mode-overview .bl-lane { cursor:pointer; }
+    .bl-app.mode-overview .bl-viewport { overflow:hidden; }
+    .bl-micro, .bl-mini-head { position:absolute; pointer-events:auto; cursor:pointer; font-family:inherit; }
+    .bl-micro { box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; border:0; background:transparent; color:#272451; font-size:12px; font-weight:600; padding:0 7px; line-height:18px; min-height:22px; border-radius:3px; }
+    .bl-micro:hover { background:#dce3ff; }
+    .bl-mini-head { height:25px; display:flex; align-items:center; gap:5px; padding:3px 6px; border:1px solid #e4e4e7; border-radius:6px; background:#fff; font-size:11px; white-space:nowrap; overflow:hidden; }
+    .bl-mini-head button { border:0; background:transparent; font:inherit; cursor:pointer; padding:0; color:#52525b; }
+    .bl-mini-head input { accent-color:#18181b; width:13px; height:13px; margin:0; }
+    .bl-app button:focus-visible, .bl-app textarea:focus-visible, .bl-app input:focus-visible { outline:2px solid #6366f1; outline-offset:3px; }
+    .bl-app ::selection { background:#c7d2fe; color:#1e1b4b; }
+    .bl-app button:disabled { cursor:default; opacity:.45; }
+    .bl-textarea::placeholder { color:#71717a; }
+    @media(max-width:700px) { .bl-topbar {padding:0 8px;gap:6px;} .bl-title {max-width:135px;} .bl-meta-pill,.bl-kbd {display:none;} .bl-seg-btn {padding:5px 7px;font-size:11px;} .bl-hint-group {gap:12px;} .bl-merge-chips {display:none;} }
+    @media(prefers-reduced-motion:reduce) { .bl-app * { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }
+
+    /* ========================
+       MVP ADDITIONS — title edit, engine capsule, popovers, states
+       ======================== */
+    .bl-title-btn {
+      max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      border: 1px solid transparent; background: transparent; border-radius: 6px;
+      padding: 3px 6px; margin-left: -6px; font-family: inherit; font-size: 13.5px;
+      font-weight: 600; color: var(--bl-ink); cursor: text; flex-shrink: 1;
+    }
+    .bl-title-btn:hover { background: var(--bl-subtle); border-color: var(--bl-border); }
+    .bl-title-edit {
+      width: 190px; max-width: 240px; border: 1px solid var(--bl-border-strong);
+      border-radius: 6px; background: #fff; font-family: inherit; font-size: 13px;
+      font-weight: 600; color: var(--bl-ink); padding: 3px 6px; outline: none;
+      box-shadow: 0 0 0 3px var(--bl-ring);
+    }
+
+    .bl-engine-capsule {
+      height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--bl-border);
+      background: #fff; box-shadow: var(--bl-shadow-xs); display: inline-flex; align-items: center;
+      gap: 6px; font-family: inherit; font-size: 12px; font-weight: 500; color: var(--bl-ink);
+      cursor: pointer; white-space: nowrap;
+    }
+    .bl-engine-capsule:hover { background: var(--bl-subtle); border-color: var(--bl-border-strong); }
+    .bl-status-dot { width: 7px; height: 7px; border-radius: 50%; background: #a1a1aa; flex-shrink: 0; }
+    .bl-status-dot.ready { background: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.12); }
+
+    .bl-pop {
+      position: absolute; z-index: 95; min-width: 232px; max-width: 352px; display: none;
+      background: #fff; border: 1px solid var(--bl-border); border-radius: 11px;
+      box-shadow: var(--bl-shadow-lg); padding: 8px; animation: blPopIn 0.13s ease;
+    }
+    .bl-pop.visible { display: block; }
+    @keyframes blPopIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+    .bl-pop-title { font-size: 11px; font-weight: 600; color: var(--bl-ink-muted); padding: 4px 8px 7px; letter-spacing: 0.02em; }
+    .bl-pop-sep { height: 1px; background: var(--bl-border-soft); margin: 6px 4px; }
+    .bl-pop-hint { font-size: 11px; color: var(--bl-ink-muted); line-height: 1.55; padding: 2px 8px 7px; overflow-wrap: anywhere; }
+    .bl-pop-item {
+      display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; border: 0;
+      border-radius: 7px; background: transparent; font-family: inherit; font-size: 12.5px;
+      color: var(--bl-ink); text-align: left; cursor: pointer;
+    }
+    .bl-pop-item:hover { background: var(--bl-subtle); }
+    .bl-pop-item .bl-pop-sub { margin-left: auto; font-size: 11px; color: var(--bl-ink-faint); }
+    .bl-pop-actions { display: flex; gap: 6px; justify-content: flex-end; padding: 6px 4px 2px; }
+    .bl-pop-btn {
+      appearance: none; border: 1px solid var(--bl-border); background: #fff; border-radius: 7px;
+      height: 28px; padding: 0 10px; font-family: inherit; font-size: 12px; font-weight: 500;
+      color: var(--bl-ink); cursor: pointer;
+    }
+    .bl-pop-btn:hover { background: var(--bl-subtle); }
+    .bl-pop-btn.primary { background: var(--bl-primary); border-color: var(--bl-primary); color: var(--bl-primary-fg); }
+    .bl-pop-btn.danger { background: #dc2626; border-color: #dc2626; color: #fff; }
+    .bl-pop-btn.danger:hover { background: #b91c1c; }
+
+    .bl-engine-row { display: flex; align-items: flex-start; gap: 8px; padding: 7px 8px; border-radius: 8px; }
+    .bl-engine-row:hover { background: var(--bl-subtle); }
+    .bl-engine-main { flex: 1; min-width: 0; }
+    .bl-engine-name { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--bl-ink); }
+    .bl-engine-tag { font-size: 10px; font-weight: 500; padding: 1px 6px; border-radius: 999px; background: var(--bl-subtle); color: var(--bl-ink-muted); border: 1px solid var(--bl-border); }
+    .bl-engine-tag.ready { background: #f0fdf4; border-color: #bbf7d0; color: #15803d; }
+    .bl-engine-hint { font-size: 10.8px; color: var(--bl-ink-faint); line-height: 1.45; margin-top: 3px; overflow-wrap: anywhere; }
+    .bl-mini-btn {
+      appearance: none; border: 1px solid var(--bl-border); background: #fff; border-radius: 6px;
+      height: 24px; padding: 0 8px; font-family: inherit; font-size: 11px; font-weight: 500;
+      color: var(--bl-ink); cursor: pointer; white-space: nowrap;
+    }
+    .bl-mini-btn:hover { background: var(--bl-subtle); border-color: var(--bl-border-strong); }
+    .bl-default-row {
+      display: flex; align-items: center; gap: 8px; padding: 8px 8px 4px;
+      border-top: 1px solid var(--bl-border-soft); font-size: 11.5px; color: var(--bl-ink-muted);
+    }
+    .bl-default-row select {
+      flex: 1; min-width: 0; height: 26px; border: 1px solid var(--bl-border); border-radius: 6px;
+      background: #fff; font-family: inherit; font-size: 11.5px; color: var(--bl-ink); padding: 0 6px;
+    }
+
+    .bl-icon-btn {
+      appearance: none; border: 1px solid transparent; background: transparent; border-radius: 6px;
+      width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
+      color: var(--bl-ink-faint); cursor: pointer; flex-shrink: 0; padding: 0;
+    }
+    .bl-icon-btn:hover { background: var(--bl-subtle); border-color: var(--bl-border); color: var(--bl-ink); }
+    .bl-icon-btn.danger:hover { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+
+    .bl-ai-content.is-stream { white-space: pre-wrap; word-break: break-word; }
+    .bl-stream-caret {
+      display: inline-block; width: 2px; height: 1em; vertical-align: -2px; margin-left: 2px;
+      background: var(--bl-primary); animation: blCaret 1s steps(2, start) infinite;
+    }
+    @keyframes blCaret { 0%, 100% { opacity: 0.15; } 50% { opacity: 1; } }
+    .bl-btn-stop {
+      appearance: none; border: 1px solid #fecaca; background: #fff7f7; color: #b91c1c;
+      border-radius: 6px; height: 24px; padding: 0 9px; font-family: inherit; font-size: 11px;
+      font-weight: 500; cursor: pointer;
+    }
+    .bl-btn-stop:hover { background: #fee2e2; }
+    /* 真实等待反馈：浅中性底、细边框、高对比度文字、等宽计时，无进度条/渐变/emoji */
+    .bl-stream-bar {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+      padding: 6px 8px;
+      background: #fafafa;
+      border: 1px solid var(--bl-border);
+      border-radius: 8px;
+      font-size: 11px;
+      color: var(--bl-ink-secondary);
+    }
+    .bl-stream-engine { font-weight: 600; color: var(--bl-ink); }
+    .bl-stream-status { font-variant-numeric: tabular-nums; color: var(--bl-ink-secondary); }
+    .bl-stream-hint {
+      font-size: 10.5px;
+      color: var(--bl-ink-muted);
+      line-height: 1.5;
+      margin-top: 5px;
+      font-variant-numeric: tabular-nums;
+    }
+    .bl-stream-hint:empty { display: none; }
+    .bl-stream-switch {
+      height: 24px;
+      max-width: 118px;
+      padding: 0 5px;
+      border: 1px solid var(--bl-border);
+      border-radius: 6px;
+      background: #fff;
+      font-family: inherit;
+      font-size: 11px;
+      color: var(--bl-ink-secondary);
+      cursor: pointer;
+    }
+    .bl-ai-msg.is-error { border-color: #fecaca; background: #fffafa; }
+    .bl-ai-msg.is-stopped { border-color: var(--bl-border-strong); }
+    .bl-error-box { margin-top: 9px; padding: 9px 10px; border: 1px solid #fecaca; border-radius: 8px; background: #fef2f2; }
+    .bl-error-title { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: #b91c1c; }
+    .bl-error-text { font-size: 11.5px; color: #991b1b; line-height: 1.55; margin-top: 3px; overflow-wrap: anywhere; }
+    .bl-error-actions { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+    .bl-stopped-note { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--bl-ink-muted); margin-top: 8px; }
+    .bl-retry-select {
+      max-width: 118px; height: 24px; border: 1px solid var(--bl-border); border-radius: 6px;
+      background: #fff; font-family: inherit; font-size: 11px; color: var(--bl-ink); padding: 0 4px;
+    }
+    .bl-fork-badge {
+      appearance: none; border: 1px solid #e0e7ff; background: #eef2ff; color: #3730a3;
+      border-radius: 999px; padding: 2px 8px; font-family: inherit; font-size: 10.5px;
+      font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 3px;
+    }
+    .bl-fork-badge:hover { background: #e0e7ff; border-color: #c7d2fe; }
+
+    .bl-lane.is-collapsed { flex: 0 0 48px; width: 48px; }
+    .bl-collapsed-bar {
+      flex: 1; display: flex; flex-direction: column; align-items: center; gap: 12px;
+      width: 48px; padding: 0 0 14px; cursor: pointer;
+    }
+    .bl-collapsed-top {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      flex-shrink: 0;
+      width: 100%;
+      padding: 10px 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid #f0f0f3;
+    }
+    .bl-lane:nth-child(even) .bl-collapsed-top { background: rgba(249, 249, 251, 0.95); }
+    .bl-lane.is-selected .bl-collapsed-top { background: rgba(245, 246, 255, 0.95); }
+    .bl-collapsed-code { font-size: 10px; font-weight: 600; color: var(--bl-ink-faint); font-variant-numeric: tabular-nums; }
+    .bl-collapsed-title {
+      writing-mode: vertical-rl; text-orientation: mixed; font-size: 12px; font-weight: 600;
+      color: var(--bl-ink-secondary); letter-spacing: 0.06em; max-height: calc(100% - 96px);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .bl-collapsed-expand {
+      margin-top: auto; appearance: none; border: 1px solid var(--bl-border); background: #fff;
+      border-radius: 6px; width: 26px; height: 26px; display: inline-flex; align-items: center;
+      justify-content: center; color: var(--bl-ink-muted); cursor: pointer;
+    }
+    .bl-collapsed-expand:hover { border-color: var(--bl-ink); color: var(--bl-ink); }
+
+    .bl-empty { flex: 1; display: flex; align-items: center; justify-content: center; padding: 20px 16px 110px; }
+    .bl-empty-card {
+      width: 100%; max-width: 398px; background: #fff; border: 1px solid var(--bl-border);
+      border-radius: 14px; box-shadow: var(--bl-shadow-sm); padding: 22px 20px 16px;
+    }
+    .bl-empty-badge {
+      display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600;
+      color: var(--bl-ink-muted); background: var(--bl-subtle); border: 1px solid var(--bl-border);
+      border-radius: 999px; padding: 2px 9px;
+    }
+    .bl-empty-title { font-size: 16px; font-weight: 600; letter-spacing: -0.02em; color: var(--bl-ink); margin: 11px 0 5px; }
+    .bl-empty-sub { font-size: 12px; color: var(--bl-ink-muted); line-height: 1.6; }
+    .bl-steps { display: flex; flex-direction: column; gap: 9px; margin: 16px 0 18px; }
+    .bl-step { display: flex; gap: 9px; align-items: flex-start; font-size: 12px; color: var(--bl-ink-secondary); line-height: 1.5; }
+    .bl-step-num {
+      width: 18px; height: 18px; border-radius: 5px; background: var(--bl-subtle);
+      border: 1px solid var(--bl-border); display: inline-flex; align-items: center;
+      justify-content: center; font-size: 10px; font-weight: 600; color: var(--bl-ink-muted); flex-shrink: 0;
+    }
+    .bl-empty-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
+    .bl-empty-foot {
+      margin-top: 15px; padding-top: 12px; border-top: 1px solid var(--bl-border-soft);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .bl-link-btn {
+      appearance: none; border: 0; background: transparent; font-family: inherit; font-size: 11.5px;
+      font-weight: 500; color: var(--bl-ink-secondary); cursor: pointer; padding: 4px 6px; border-radius: 6px;
+    }
+    .bl-link-btn:hover { background: var(--bl-subtle); color: var(--bl-ink); }
+    .bl-desktop-connect {
+      margin: 15px 0 4px; padding: 12px; border: 1px solid var(--bl-border);
+      border-radius: 10px; background: var(--bl-subtle);
+    }
+    .bl-desktop-connect-title { font-size: 12.5px; font-weight: 600; color: var(--bl-ink); }
+    .bl-desktop-connect-note { font-size: 11.5px; color: var(--bl-ink-muted); line-height: 1.55; margin-top: 4px; }
+    .bl-desktop-connect-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .bl-desktop-connect-wait { font-size: 11.5px; color: var(--bl-ink-secondary); }
+    .bl-provider-picker { max-width: 230px; }
+    .bl-model-source { max-width: 125px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: #50594f; }
+    .bl-provider-settings { width: min(510px, calc(100vw - 32px)); max-width: min(510px, calc(100vw - 32px)); box-sizing: border-box; max-height: calc(100vh - 100px); overflow-y: auto; }
+    .bl-provider-label { display: block; margin: 12px 0 8px; font-size: 12px; color: #3d463c; }
+    .bl-provider-input { display: block; width: 100%; margin-top: 6px; padding: 8px 10px; border: 1px solid #b8c3b5; border-radius: 6px; background: #fff; color: #273226; font: inherit; box-sizing: border-box; }
+    .bl-provider-input:focus-visible, [data-provider-picker]:focus-visible { outline: 2px solid #526b48; outline-offset: 2px; }
+    .bl-provider-key-row { display:flex; gap: 8px; align-items:center; margin: 8px 0; font-size: 12px; }
+    .bl-provider-key-row span { flex:1; overflow-wrap:anywhere; }
+    #desktopModelPicker { max-width: 175px; }
+    @media (max-width: 1150px) { .bl-model-source, #desktopPlanBadge { display:none !important; } .bl-provider-picker { max-width:180px; } }
+  </style>
+<style>
+article{max-width:850px;margin:2rem auto;padding:0 1rem;font:16px/1.65 system-ui;color:#252923}
+.rich{min-width:0;overflow-wrap:anywhere}.rich table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;margin:12px 0}
+.rich th,.rich td{padding:7px 10px;border:1px solid #ccd3cc;text-align:left}.rich th{background:#edf2ee}
+.rich a{color:#245e8b;text-decoration:underline}.rich img{display:block;max-width:100%;height:auto;border-radius:6px;margin:10px 0}
+.rich pre{overflow:auto}.rich p{margin:.6em 0}
+
+.bl-session-picker-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;color:var(--bl-ink-secondary, #52525b);background:transparent;flex-shrink:0;transition:background .15s ease, color .15s ease, box-shadow .15s ease}
+.bl-session-picker-wrap:hover{background:var(--bl-subtle, #f4f4f5);color:var(--bl-ink, #18181b)}
+.bl-session-picker-wrap:focus-within{background:var(--bl-subtle, #f4f4f5);color:var(--bl-ink, #18181b);box-shadow:0 0 0 1px rgba(24,24,27,.22), 0 0 0 3px rgba(24,24,27,.08)}
+.bl-session-picker-wrap svg{display:block;pointer-events:none}
+#sessionPicker{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;appearance:none;-webkit-appearance:none;cursor:pointer;outline:none}
+#sessionPicker option{color:#18181b;background:#ffffff}
+#saveState{font-size:11px;color:#58645c} .bl-topbar{overflow-x:auto}
+</style></head>
+<body>
+  <div id="app" class="bl-app">
+    <header class="bl-topbar">
+      <div class="bl-brand">
+        <div class="bl-logo" title="Twig" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="24" height="24" fill="none">
+            <defs>
+              <linearGradient id="twig-topbar-bg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="64" y2="64">
+                <stop offset="0%" stop-color="#1A2A24"/>
+                <stop offset="100%" stop-color="#0D1613"/>
+              </linearGradient>
+              <linearGradient id="twig-topbar-gold" gradientUnits="userSpaceOnUse" x1="12" y1="52" x2="54" y2="10">
+                <stop offset="0%" stop-color="#C89F52"/>
+                <stop offset="58%" stop-color="#DFBC76"/>
+                <stop offset="100%" stop-color="#F2D89E"/>
+              </linearGradient>
+            </defs>
+            <rect width="64" height="64" rx="14.5" fill="url(#twig-topbar-bg)"/>
+            <g transform="translate(6.4 6.4) scale(0.8)">
+              <path d="M6.7 53.7 L38.26 23.26 L40.74 25.74 L10.3 57.3 Z" fill="url(#twig-topbar-gold)"/>
+              <path d="M18.5 45.5 C26.6 37.4, 27.6 26.8, 25.0 16.8" stroke="url(#twig-topbar-gold)" stroke-width="4.0" stroke-linecap="butt"/>
+              <path d="M18.5 45.5 C26.6 37.4, 37.2 36.4, 47.2 39.0" stroke="url(#twig-topbar-gold)" stroke-width="4.0" stroke-linecap="butt"/>
+              <path d="M47.5 4.9 C48.75 11.65, 52.35 15.25, 59.1 16.5 C52.35 17.75, 48.75 21.35, 47.5 28.1 C46.25 21.35, 42.65 17.75, 35.9 16.5 C42.65 15.25, 46.25 11.65, 47.5 4.9 Z" fill="url(#twig-topbar-gold)"/>
+            </g>
+          </svg>
+        </div>
+        <span class="bl-brand-name">Twig</span>
+        <span class="bl-brand-sep" aria-hidden="true"></span>
+        <button id="chatTitle" class="bl-title-btn" title="点击就地重命名">新对话</button>
+        <input id="chatTitleInput" class="bl-title-edit" hidden aria-label="会话名称" />
+        <span class="bl-session-picker-wrap" title="切换会话">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+          <select id="sessionPicker" aria-label="切换会话"></select>
+        </span><small id="saveState" role="status"></small>
+        <span id="laneCountPill" class="bl-meta-pill">4 列分支</span>
+      </div>
+
+      <div class="bl-segmented" role="tablist" aria-label="视图切换">
+        <button id="btnNormal" class="bl-seg-btn active" role="tab" aria-selected="true">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="18" rx="1.5"></rect>
+            <rect x="14" y="3" width="7" height="18" rx="1.5"></rect>
+          </svg>
+          正常视图
+        </button>
+        <button id="btnOverview" class="bl-seg-btn" role="tab" aria-selected="false">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 3 21 3 21 9"></polyline>
+            <polyline points="9 21 3 21 3 15"></polyline>
+            <line x1="21" y1="3" x2="14" y2="10"></line>
+            <line x1="3" y1="21" x2="10" y2="14"></line>
+          </svg>
+          全局俯瞰
+          <span class="bl-kbd">G</span>
+        </button>
+      </div>
+
+      <div class="bl-actions">
+        <button class="bl-engine-capsule" id="engineCapsule" aria-haspopup="true">
+          <span id="engineDot" class="bl-status-dot"></span><span id="engineCapsuleText">检测引擎中…</span>
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+        </button>
+        <button class="bl-btn" id="exportBtn">导出</button>
+        <button class="bl-btn" id="newChat">新建对话</button>
+        <button class="bl-btn" id="deleteChat">删除</button>
+      </div>
+    </header>
+
+    <div class="bl-hint">
+      <div id="hintText" class="bl-hint-group">
+        <span><i class="bl-hint-dot"></i>同一列为顺序分支，向下持续追问</span>
+        <span><i class="bl-hint-dot"></i>划选任意回答词句或点「开分支」，从该回答右侧分出新列</span>
+        <span><i class="bl-hint-dot"></i>按 G 键一键缩到全局俯瞰</span>
+      </div>
+    </div>
+
+    <div id="viewport" class="bl-viewport">
+      <div id="zoomSizer" class="bl-zoom-sizer">
+        <div id="board" class="bl-board">
+          <svg id="svgLayer" class="bl-svg-layer"></svg>
+        </div>
+        <div id="captionLayer" class="bl-caption-layer"></div>
+      </div>
+    </div>
+
+    <div id="mergeDock" class="bl-merge-dock">
+      <span id="mergeLabel" style="font-size:12px;font-weight:600;white-space:nowrap;">已选 2 列</span>
+      <div id="mergeChips" class="bl-merge-chips"></div>
+      <button id="btnCancelMerge" class="bl-btn bl-btn-ghost" style="height:28px;">取消</button>
+      <button id="btnRunMerge" class="bl-btn bl-btn-primary" style="height:29px;">合并分支</button>
+    </div>
+
+    <div id="selPop" class="bl-sel-pop">
+      <button id="btnBranchSel" class="bl-sel-btn">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 3v12"></path>
+          <path d="M6 9h10a2 2 0 0 1 2 2v6"></path>
+          <circle cx="18" cy="19" r="2"></circle>
+        </svg>
+        基于引用开分支
+      </button>
+      <span class="bl-sel-divider" aria-hidden="true"></span>
+      <button id="btnQuoteSel" class="bl-sel-btn">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M17 6H3"></path>
+          <path d="M21 12H8"></path>
+          <path d="M21 18H8"></path>
+          <path d="M3 12v6"></path>
+        </svg>
+        当前列引用追问
+      </button>
+    </div>
+
+    <div id="popover" class="bl-pop" role="dialog" aria-label="操作面板"></div>
+    <div id="toast" class="bl-toast"></div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* ========================
+         DOM REFERENCES
+         ======================== */
+      const appEl = document.getElementById('app');
+      const viewportEl = document.getElementById('viewport');
+      const zoomSizerEl = document.getElementById('zoomSizer');
+      const boardEl = document.getElementById('board');
+      const svgLayerEl = document.getElementById('svgLayer');
+      const captionLayerEl = document.getElementById('captionLayer');
+      const laneCountPillEl = document.getElementById('laneCountPill');
+      const btnNormal = document.getElementById('btnNormal');
+      const btnOverview = document.getElementById('btnOverview');
+      const hintTextEl = document.getElementById('hintText');
+      const mergeDockEl = document.getElementById('mergeDock');
+      const mergeLabelEl = document.getElementById('mergeLabel');
+      const mergeChipsEl = document.getElementById('mergeChips');
+      const btnCancelMerge = document.getElementById('btnCancelMerge');
+      const btnRunMerge = document.getElementById('btnRunMerge');
+      const selPopEl = document.getElementById('selPop');
+      const btnBranchSel = document.getElementById('btnBranchSel');
+      const btnQuoteSel = document.getElementById('btnQuoteSel');
+      const toastEl = document.getElementById('toast');
+      const popoverEl = document.getElementById('popover');
+      const engineCapsuleEl = document.getElementById('engineCapsule');
+      const engineDotEl = document.getElementById('engineDot');
+      const engineCapsuleTextEl = document.getElementById('engineCapsuleText');
+      const exportBtnEl = document.getElementById('exportBtn');
+      const chatTitleEl = document.getElementById('chatTitle');
+      const chatTitleInputEl = document.getElementById('chatTitleInput');
+      const newChatBtn = document.getElementById('newChat');
+      const deleteChatBtn = document.getElementById('deleteChat');
+      const picker = document.getElementById('sessionPicker');
+      const status = document.getElementById('saveState');
+
+      /* ========================
+         CONSTANTS & STATE
+         ======================== */
+      // 桌面内测版只呈现 ChatGPT；网页版仍保留 Gemini / CodeBuddy CLI。
+      const DESKTOP = !!(window.chatbranchDesktop && window.chatbranchDesktop.isDesktop);
+      const ENGINE_IDS = DESKTOP ? ['codex'] : ['codex', 'agy', 'codebuddy'];
+      const ENGINE_LABELS = { codex: 'ChatGPT', agy: 'Gemini', codebuddy: 'CodeBuddy' };
+      const DEFAULT_TITLE = '新对话';
+      const DEFAULT_BRANCH_TITLE = '新的引用分支';
+
+      let engineList = [];
+      let accountState = { connected: false, planEnabled: false, loggedIn: false, pending: false, email: '', hint: '' };
+      let loginPollTimer = null;
+      let loginPollDeadline = 0;
+      let desktopModels = [];
+      let desktopModel = '';
+      let providerState = { active: 'chatgpt', providers: [], profiles: [], boundaries: [], cliChecks: [] };
+      let modelLoadEpoch = 0;
+      let providerBusy = false;
+      function activeProviderId() {
+        const profile = providerState.profiles.find(p => p.id === providerState.active);
+        return profile ? profile.provider : providerState.active;
+      }
+      function providerReady() {
+        return providerState.active === 'chatgpt' ? accountState.planEnabled
+          : providerState.active === 'codex-cli' ? providerState.cliAvailable
+            : providerState.profiles.some(p => p.id === providerState.active);
+      }
+      function providerName() {
+        const profile = providerState.profiles.find(p => p.id === providerState.active);
+        if (profile) return (providerState.providers.find(p => p.id === profile.provider) || {}).label + ' · ' + profile.label;
+        if (providerState.active === 'chatgpt') return 'ChatGPT 会员';
+        if (providerState.active === 'codex-cli') return '本机 Codex CLI';
+        return (providerState.providers.find(p => p.id === providerState.active) || {}).label || '选择接入方式';
+      }
+      function providerOptions() {
+        let html = '<optgroup label="用你的 ChatGPT 会员"><option value="chatgpt">官方 Sign in with ChatGPT · 推荐</option><option disabled>仅获批合作方或开源集成；登录不代表额度可用</option></optgroup><optgroup label="自备 API Key · 独立计费"><option disabled>Claude / Gemini 仅支持 Key，不提供会员登录</option>';
+        for (const provider of providerState.providers) {
+          const profiles = providerState.profiles.filter(p => p.provider === provider.id);
+          if (profiles.length) for (const profile of profiles) html += '<option value="' + escapeHtml(profile.id) + '">' + escapeHtml(provider.label + ' · ' + profile.label) + '</option>';
+          else html += '<option value="' + escapeHtml(provider.id) + '">' + escapeHtml(provider.label) + ' · 添加 Key</option>';
+        }
+        html += '</optgroup><optgroup label="进阶 · 使用本机已登录的 CLI">';
+        html += providerState.cliAvailable ? '<option value="codex-cli">Codex CLI · 已登录，额度未验证</option>' : '<option disabled>暂无符合条件且已登录的 CLI</option>';
+        return html + '</optgroup>';
+      }
+      function syncProviderPickers() {
+        document.querySelectorAll('[data-provider-picker]').forEach(select => {
+          select.innerHTML = providerOptions(); select.value = providerState.active;
+          select.disabled = providerBusy;
+          select.title = providerState.boundaries.join('\n');
+        });
+      }
+      async function loadProviders(refresh) {
+        providerState = await api('/providers' + (refresh ? '?refresh=1' : ''));
+        syncProviderPickers();
+      }
+      async function chooseProvider(id) {
+        if (providerBusy) return;
+        providerBusy = true; syncProviderPickers();
+        try {
+          providerState = await api('/providers/select', { id });
+          await loadEngines(false);
+          // 只更新接入信息；保留所有会话、分支、草稿和正在生成的回答。
+          refreshDesktopAuthUI();
+          if (popoverEl.querySelector('[data-provider-settings]')) openProviderSettings();
+          if (!providerReady()) openProviderSettings();
+          showToast('已切换为 ' + providerName());
+        } catch (error) { showToast(error.message); }
+        finally { providerBusy = false; syncProviderPickers(); }
+      }
+      function openProviderSettings() {
+        const state = accountState;
+        const chatgptActions = state.credentialUnchecked || state.credentialReadFailed
+          ? '<button class="bl-pop-btn" data-credential-unlock>' + (state.credentialReadFailed ? '重试连接' : '读取已有凭证') + '</button>'
+          : '';
+        const authActions = state.pending ? '<button class="bl-pop-btn" data-desktop-login-cancel>取消登录</button>'
+          : '<button class="bl-pop-btn" data-desktop-login>' + (state.expired || state.loggedIn ? '重新登录 ChatGPT' : 'Sign in with ChatGPT') + '</button>';
+        const profiles = providerState.profiles.map(profile => '<div class="bl-provider-key-row"><span>' + escapeHtml((providerState.providers.find(p => p.id === profile.provider) || {}).label + ' · ' + profile.label) + '</span><button class="bl-mini-btn" data-provider-use="' + escapeHtml(profile.id) + '">使用</button><button class="bl-mini-btn" data-provider-delete="' + escapeHtml(profile.id) + '">删除</button></div>').join('');
+        showPopover(engineCapsuleEl, '<div data-provider-settings><div class="bl-pop-title">模型接入设置</div>' +
+          '<label class="bl-provider-label">当前接入<select data-provider-picker class="bl-provider-input" aria-label="设置页模型接入"></select></label>' +
+          '<p class="bl-pop-hint">切换后用于后续提问，不清空当前会话与分支。API 按服务商单独计费。</p>' +
+          '<div class="bl-pop-sep"></div><div class="bl-pop-title">ChatGPT 会员 · 推荐</div><p class="bl-pop-hint">' + escapeHtml(state.hint || (state.planEnabled ? '已有授权含套餐权限；当前额度仍需由实际请求确认。' : '未连接')) + '</p>' +
+          '<div class="bl-pop-actions">' + chatgptActions + authActions + ((state.loggedIn || state.email) ? '<button class="bl-pop-btn" data-desktop-signout>退出 ChatGPT</button>' : '') + '</div>' +
+          '<div class="bl-pop-sep"></div><div class="bl-pop-title">自备 API Key</div>' + profiles +
+          '<form data-provider-form autocomplete="off"><label class="bl-provider-label">服务商<select name="provider" class="bl-provider-input">' + providerState.providers.map(p => '<option value="' + p.id + '" ' + (p.id === activeProviderId() ? 'selected' : '') + '>' + escapeHtml(p.label) + '</option>').join('') + '</select></label>' +
+          '<label class="bl-provider-label">名称<input name="label" class="bl-provider-input" maxlength="48" placeholder="例如：个人账户" autocomplete="off"></label>' +
+          '<label class="bl-provider-label">API Key<input name="key" class="bl-provider-input" type="password" maxlength="4096" required autocomplete="new-password" spellcheck="false" placeholder="仅保存在本机系统钥匙串"></label>' +
+          '<div class="bl-pop-actions"><button type="submit" class="bl-pop-btn primary">保存并使用</button><button type="button" class="bl-pop-btn" data-provider-retry>重试连接</button></div><p class="bl-pop-hint" data-provider-feedback role="status">保存不验证 Key，不会自动发起模型请求。Key 只发送到所选服务商官方 API。</p></form>' +
+          '<div class="bl-pop-sep"></div><div class="bl-pop-title">进阶 · 本机 CLI</div><p class="bl-pop-hint">' + providerState.cliChecks.map(c => escapeHtml(c.name + '：' + (c.installed ? '已安装；' : '未检测到；') + c.status)).join('<br>') + '</p><button class="bl-pop-btn" data-provider-detect>重新检测 CLI</button>' +
+          '<div class="bl-pop-sep"></div><div class="bl-pop-title">接入限制</div>' + providerState.boundaries.map(t => '<p class="bl-pop-hint">' + escapeHtml(t) + '</p>').join('') +
+          '<div class="bl-pop-actions"><button class="bl-pop-btn primary" data-pop-close>完成</button></div></div>');
+        popoverEl.classList.add('bl-provider-settings'); syncProviderPickers();
+      }
+
+      let defaultEngine = 'codex';
+      let lanes = [];
+      let mode = 'normal';
+      let overviewScale = 0.45;
+      let selectedLaneIds = new Set();
+      let hoveredLaneId = null;
+      let pendingSel = null;
+      const pendingQuotes = new Map(); // laneId -> { text, turnId }，等待随下一条追问一起发送
+      const activeStreams = new Map(); // turnId -> { controller, laneId, turnId }
+      let toastTimer = null;
+      let sequence = 0;
+      let zoomAnimation = null;
+      let naturalW = 0, naturalH = 0, geometry = [];
+      let rafLayoutPending = false, rafTextPending = false;
+      const streamTextPending = new Map();
+      let popoverConfirm = null, popoverNav = null;
+      let chatId, chatTitle = DEFAULT_TITLE, revision = 0, ready = false;
+      let saved = '', pending = Promise.resolve(), queued = false;
+
+      function newId(prefix) { return prefix + '-' + Date.now() + '-' + (++sequence); }
+      function escapeHtml(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      /* 安全 Markdown 兜底渲染：按行块级状态机 + 安全行内解析，不篡改原文，防 XSS */
+      const mdRenderer = (typeof window.markdownit === 'function')
+        ? window.markdownit({ html: false, linkify: true, breaks: false, typographer: false })
+        : null;
+      if (mdRenderer) {
+        mdRenderer.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+          tokens[idx].attrSet('target', '_blank');
+          tokens[idx].attrSet('rel', 'noopener noreferrer');
+          return self.renderToken(tokens, idx, options);
+        };
+      }
+      function isMdBlockStart(line) {
+        return /^\s*```/.test(line) || /^#{1,6}\s+/.test(line) ||
+          /^\s*>\s?/.test(line) || /^\s*[-*]\s+/.test(line) || /^\s*\d+\.\s+/.test(line);
+      }
+      function safeInline(raw) {
+        let s = escapeHtml(raw); // 先转义，杜绝 XSS
+        const codes = [];
+        s = s.replace(/`([^`\n]+)`/g, (_, code) => {
+          codes.push('<code>' + code + '</code>');
+          return '\u0001' + (codes.length - 1) + '\u0001';
+        });
+        s = s.replace(/\[([^\]\n]+)\]\(([^)\n]+)\)/g, (whole, label, url) => {
+          const decoded = url.replace(/&amp;/g, '&');
+          if (!/^(https?:\/\/|mailto:)/i.test(decoded)) return whole;
+          return '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
+        });
+        s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+        s = s.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+        return s.replace(/\u0001(\d+)\u0001/g, (_, i) => codes[Number(i)] || '');
+      }
+      function renderSafeMarkdown(text) {
+        const source = String(text == null ? '' : text);
+        if (mdRenderer) return mdRenderer.render(source);
+        const lines = source.replace(/\r\n?/g, '\n').split('\n');
+        const out = [];
+        let i = 0;
+        while (i < lines.length) {
+          const line = lines[i];
+          if (/^\s*```/.test(line)) {
+            i++;
+            const body = [];
+            while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) { body.push(lines[i]); i++; }
+            if (i < lines.length) i++;
+            out.push('<pre><code>' + escapeHtml(body.join('\n')) + '</code></pre>');
+            continue;
+          }
+          if (!line.trim()) { i++; continue; }
+          const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+          if (heading) {
+            const level = heading[1].length;
+            out.push('<h' + level + '>' + safeInline(heading[2]) + '</h' + level + '>');
+            i++; continue;
+          }
+          if (/^\s*>\s?/.test(line)) {
+            const body = [];
+            while (i < lines.length && /^\s*>\s?/.test(lines[i])) { body.push(lines[i].replace(/^\s*>\s?/, '')); i++; }
+            out.push('<blockquote>' + renderSafeMarkdown(body.join('\n')) + '</blockquote>');
+            continue;
+          }
+          if (/^\s*[-*]\s+/.test(line)) {
+            const items = [];
+            while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) { items.push(safeInline(lines[i].replace(/^\s*[-*]\s+/, ''))); i++; }
+            out.push('<ul>' + items.map(x => '<li>' + x + '</li>').join('') + '</ul>');
+            continue;
+          }
+          if (/^\s*\d+\.\s+/.test(line)) {
+            const items = [];
+            while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) { items.push(safeInline(lines[i].replace(/^\s*\d+\.\s+/, ''))); i++; }
+            out.push('<ol>' + items.map(x => '<li>' + x + '</li>').join('') + '</ol>');
+            continue;
+          }
+          const para = [];
+          while (i < lines.length && lines[i].trim() && !isMdBlockStart(lines[i])) { para.push(lines[i]); i++; }
+          out.push('<p>' + safeInline(para.join('\n')) + '</p>');
+        }
+        return out.join('');
+      }
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('visible');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove('visible'), 2200);
+      }
+      function getLane(id) { return lanes.find(l => l.id === id); }
+      // 新分支首轮沿用「引用自 来源列」；列内追问（turn.quote）统一用「引用 · …」
+      function quoteLabel(lane, turn, idx, quote) {
+        const source = (idx === 0 && !turn.quote && lane.parentRefs && lane.parentRefs[0])
+          ? ((getLane(lane.parentRefs[0].laneId) || {}).code || '') : '';
+        return source
+          ? `引用自 ${escapeHtml(source)} · “${escapeHtml(quote)}”`
+          : `引用 · “${escapeHtml(quote)}”`;
+      }
+      function composerQuoteHtml(laneId) {
+        const q = pendingQuotes.get(laneId);
+        if (!q) return '';
+        const full = String(q.text || '');
+        return `<div class="bl-composer-quote" title="${escapeHtml(full)}">` +
+          `<span class="bl-composer-quote-text">引用 · “${escapeHtml(full)}”</span>` +
+          `<button class="bl-composer-quote-clear" data-clear-quote="${laneId}" title="取消引用" aria-label="取消引用">×</button></div>`;
+      }
+      function mountComposerQuote(laneId, quote) {
+        if (!getLane(laneId)) return;
+        pendingQuotes.set(laneId, { text: String(quote.text || ''), turnId: quote.turnId });
+        const composer = boardEl.querySelector(`[data-lane-id="${laneId}"] .bl-composer`);
+        if (composer) {
+          let bar = composer.querySelector('.bl-composer-quote');
+          if (!bar) {
+            bar = document.createElement('div');
+            const inputWrap = composer.querySelector('.bl-input-wrap');
+            if (inputWrap) composer.insertBefore(bar, inputWrap);
+            else composer.appendChild(bar);
+          }
+          // 就地替换预览条，不触碰 textarea 中已有的草稿
+          bar.outerHTML = composerQuoteHtml(laneId);
+        }
+        const input = boardEl.querySelector(`textarea[data-input-lane="${laneId}"]`);
+        if (input) {
+          input.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          input.focus({ preventScroll: true });
+        }
+      }
+      function findTurn(id) {
+        for (const lane of lanes) {
+          const turn = lane.turns.find(t => t.id === id);
+          if (turn) return { lane, turn };
+        }
+        return null;
+      }
+      function readyEngines() { return engineList.filter(e => e.installed && e.connected); }
+      function isReady(id) {
+        const e = engineList.find(x => x.id === id);
+        return !!(e && e.installed && e.connected);
+      }
+      function engineLabel(id) { return DESKTOP && id === 'codex' ? providerName() : ENGINE_LABELS[id] || id || 'AI'; }
+      // 兼容旧会话里保存的 "Gemini 2.5 Pro" / "Codex · GPT-5" / "Claude Sonnet" 等字符串
+      function resolveEngineId(value) {
+        const v = String(value || '').toLowerCase();
+        let id = null;
+        if (ENGINE_IDS.includes(v)) id = v;
+        else if (/codex|chatgpt|gpt-?5|gpt-4|gpt-3/.test(v)) id = 'codex';
+        else if (/gemini|agy/.test(v)) id = 'agy';
+        else if (/codebuddy/.test(v)) id = 'codebuddy';
+        if (id && isReady(id)) return id;
+        const ready = readyEngines();
+        const fallback = ready.find(e => e.id === defaultEngine) || ready[0];
+        return fallback ? fallback.id : (id || 'codex');
+      }
+      function readyOptions(selected) {
+        const ready = readyEngines();
+        const list = ready.length ? ready : engineList;
+        if (!list.length) return '<option value="codex">暂无可用引擎</option>';
+        const pick = ready.length ? (isReady(selected) ? selected : (ready.find(e => e.id === defaultEngine) || ready[0]).id) : selected;
+        return list.map(e => `<option value="${e.id}" ${e.id === pick ? 'selected' : ''} ${isReady(e.id) ? '' : 'disabled'}>${escapeHtml(e.label)}${isReady(e.id) ? '' : (e.installed ? ' · 未登录' : ' · 未安装')}</option>`).join('');
+      }
+
+      /* ========================
+         ENGINE PANEL / POPOVERS
+         ======================== */
+      function updateEngineCapsule() {
+        if (DESKTOP) {
+          engineDotEl.classList.toggle('ready', !!providerReady());
+          engineCapsuleTextEl.textContent = '接入设置';
+          engineCapsuleEl.title = '管理模型接入、账户与 API Key';
+          return;
+        }
+        const ready = readyEngines();
+        engineDotEl.classList.toggle('ready', ready.length > 0);
+        engineCapsuleTextEl.textContent = ready.length ? (ready.length + ' 个可用') : '引擎未就绪';
+        engineCapsuleEl.title = ready.map(e => e.label).join('、') || '暂无就绪引擎，点击检测或连接';
+      }
+      function updateDesktopChrome() {
+        if (!DESKTOP) return;
+        const badge = document.getElementById('desktopPlanBadge');
+        if (badge) badge.style.display = providerState.active === 'chatgpt' && accountState.planEnabled ? '' : 'none';
+        const accountSelect = document.getElementById('desktopModelPicker');
+        if (accountSelect && providerState.active === 'chatgpt' && !accountState.planEnabled) accountSelect.title = '连接并授权 ChatGPT 后可选择模型';
+      }
+      function ensureDesktopChrome() {
+        if (!DESKTOP || document.getElementById('desktopModelPicker')) return;
+        const anchor = document.getElementById('engineCapsule');
+        const select = document.createElement('select');
+        select.id = 'desktopModelPicker';
+        select.className = 'bl-model-pill';
+        select.title = '当前 ChatGPT 账户可用模型';
+        select.setAttribute('aria-label', '选择模型');
+        select.addEventListener('change', () => {
+          desktopModel = select.value;
+          try { localStorage.setItem('twig.model.' + providerState.active, desktopModel); } catch (_) { /* noop */ }
+        });
+        const providerPicker = document.createElement('select');
+        providerPicker.className = 'bl-model-pill bl-provider-picker';
+        providerPicker.setAttribute('data-provider-picker', '');
+        providerPicker.setAttribute('aria-label', '对话页模型接入');
+        anchor.before(providerPicker); syncProviderPickers();
+        anchor.after(select);
+        const refresh = document.createElement('button');
+        refresh.className = 'bl-mini-btn';
+        refresh.id = 'desktopModelRefresh';
+        refresh.textContent = '刷新模型';
+        refresh.title = '重新读取当前账户模型目录';
+        refresh.addEventListener('click', () => {
+          loadDesktopModels(true).then(() => {
+            if (!desktopModels.length) showToast('模型目录仍不可用，请检查连接后重试');
+            else { const source = document.getElementById('desktopModelSource'); showToast(source ? source.textContent + (source.title !== source.textContent ? '：' + source.title : '') : '模型列表已刷新'); }
+          });
+        });
+        select.after(refresh);
+        const source = document.createElement('span'); source.id = 'desktopModelSource'; source.className = 'bl-model-source';
+        refresh.after(source);
+        const pill = document.createElement('span');
+        pill.id = 'desktopPlanBadge';
+        pill.className = 'bl-meta-pill';
+        pill.style.display = 'none';
+        pill.innerHTML = '<span class="bl-status-dot ready"></span> 使用 ChatGPT 套餐 · <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">管理用量</a>';
+        refresh.after(pill);
+      }
+      function renderDesktopModelPicker(message) {
+        const select = document.getElementById('desktopModelPicker');
+        if (!select) return;
+        select.replaceChildren();
+        if (message || !desktopModels.length) {
+          const label = message ? ('模型不可用：' + String(message).slice(0, 48)) : '暂无可用模型';
+          select.appendChild(new Option(label, ''));
+          select.title = message || '当前账户没有可见模型';
+          select.disabled = true;
+          return;
+        }
+        desktopModels.forEach(model => select.appendChild(new Option(model.display_name, model.slug)));
+        select.disabled = false;
+        if (desktopModel && desktopModels.some(m => m.slug === desktopModel)) select.value = desktopModel;
+        else { desktopModel = desktopModels[0].slug; select.value = desktopModel; }
+      }
+      async function loadDesktopModels(force) {
+        ensureDesktopChrome();
+        const epoch = ++modelLoadEpoch;
+        if (!DESKTOP) return;
+        const sourceEl = document.getElementById('desktopModelSource');
+        if (sourceEl) sourceEl.textContent = '';
+        if (providerState.active === 'chatgpt' && !accountState.planEnabled) {
+          desktopModels = []; desktopModel = '';
+          renderDesktopModelPicker('连接并授权 ChatGPT 后可选择模型');
+          return;
+        }
+        const selectedProvider = providerState.active;
+        try {
+          // 刷新按钮必须绕过主进程 5 分钟缓存，实际请求 /models?refresh=1。
+          const data = await api('/models?provider=' + encodeURIComponent(selectedProvider) + (force ? '&refresh=1' : ''));
+          if (epoch !== modelLoadEpoch || selectedProvider !== providerState.active) return;
+          const source = document.getElementById('desktopModelSource');
+          if (source) { source.textContent = data.source || ''; source.title = data.warning || data.source || ''; }
+          desktopModels = Array.isArray(data.models) ? data.models : [];
+          let remembered = '';
+          try { remembered = localStorage.getItem('twig.model.' + providerState.active) || ''; } catch (_) { /* noop */ }
+          desktopModel = remembered && desktopModels.some(m => m.slug === remembered) ? remembered : (desktopModels[0] && desktopModels[0].slug) || '';
+          renderDesktopModelPicker(desktopModels.length ? '' : '当前账户没有可见模型');
+        } catch (error) {
+          if (epoch !== modelLoadEpoch || selectedProvider !== providerState.active) return;
+          desktopModels = []; desktopModel = '';
+          renderDesktopModelPicker(error.message || '模型目录获取失败');
+        }
+        updateDesktopChrome();
+      }
+      async function loadEngines(refresh) {
+        try {
+          if (DESKTOP) await loadProviders(false);
+          const res = await fetch('/engines' + (refresh ? '?refresh=1' : ''));
+          const data = await res.json();
+          engineList = Array.isArray(data.engines) ? data.engines : [];
+          if (data.account) accountState = Object.assign(accountState, data.account);
+          if (DESKTOP) engineList = [{ id: 'codex', label: providerName(), installed: true, connected: !!providerReady() }];
+          if (DESKTOP && accountState.pending && !loginPollTimer) {
+            loginPollDeadline = Date.now() + 5 * 60 * 1000 + 5000;
+            loginPollTimer = setTimeout(pollDesktopLogin, 900);
+          }
+          const ready = readyEngines();
+          if (!ready.some(e => e.id === defaultEngine)) defaultEngine = (ready[0] && ready[0].id) || data.defaultEngine || 'codex';
+          try {
+            const remembered = localStorage.getItem('chatbranch.defaultEngine');
+            if (remembered && isReady(remembered)) defaultEngine = remembered;
+          } catch (_) { /* storage disabled */ }
+          updateEngineCapsule();
+          updateDesktopChrome();
+          refreshEngineSelectors();
+          if (DESKTOP) await loadDesktopModels();
+        } catch (error) {
+          engineCapsuleTextEl.textContent = '引擎检测失败';
+          if (DESKTOP) renderDesktopModelPicker('账户状态读取失败，请稍后重试');
+        }
+      }
+      function stopLoginPolling() {
+        if (loginPollTimer) { clearTimeout(loginPollTimer); loginPollTimer = null; }
+      }
+      function desktopConnectHtml() {
+        if (!DESKTOP || providerReady()) return '';
+        if (providerState.active !== 'chatgpt') return '<div class="bl-desktop-connect" data-desktop-connect><div class="bl-desktop-connect-title">添加 API Key 后开始</div><div class="bl-desktop-connect-note">' + escapeHtml(providerName()) + ' 使用独立 API 额度，不使用会员订阅。</div><button class="bl-btn" data-provider-open>打开接入设置</button></div>';
+        if (accountState.credentialUnchecked || accountState.credentialReadFailed) return '<div class="bl-desktop-connect" data-desktop-connect><div class="bl-desktop-connect-title">' + escapeHtml(accountState.credentialReadFailed ? accountState.hint : '已有 ChatGPT 账户尚未连接') + '</div><p class="bl-desktop-connect-note">仅在你点击后读取一次凭证；不会影响已有会话。</p><button class="bl-btn" data-credential-unlock>' + (accountState.credentialReadFailed ? '重试连接' : '读取已有凭证') + '</button></div>';
+        const pending = !!accountState.pending;
+        const label = pending ? '等待浏览器授权…'
+          : (accountState.loggedIn ? '重新授权并启用套餐'
+            : (accountState.email ? '重新登录 ChatGPT' : 'Continue with ChatGPT'));
+        const consent = (!pending && (accountState.loggedIn || accountState.email)) ? ' data-consent="1"' : '';
+        return '<div class="bl-desktop-connect" data-desktop-connect>' +
+          '<div class="bl-desktop-connect-title">' + (pending ? '已打开系统浏览器' : '连接 ChatGPT 后开始') + '</div>' +
+          '<div class="bl-desktop-connect-note">' + (pending
+            ? '请完成浏览器中的授权，然后返回此窗口。'
+            : (accountState.email ? '当前账户：' + escapeHtml(accountState.email) + '。' : '') +
+              '使用官方 Sign in with ChatGPT；仅在你授权套餐用量后才会计入 ChatGPT 套餐。') + '</div>' +
+          (!pending && accountState.lastLoginError
+            ? '<div class="bl-desktop-connect-note" role="alert">上次登录未完成：' + escapeHtml(accountState.lastLoginError) + '。可重试。</div>'
+            : '') +
+          '<div class="bl-desktop-connect-actions">' +
+          (pending
+            ? '<span class="bl-desktop-connect-wait">授权完成后会自动继续</span><button class="bl-btn" data-desktop-login-cancel>取消登录</button>'
+            : '<button class="bl-btn bl-btn-primary" data-desktop-login' + consent + '>' + escapeHtml(label) + '</button>') +
+          '</div></div>';
+      }
+      function refreshDesktopAuthUI() {
+        if (!DESKTOP) return;
+        updateEngineCapsule();
+        updateDesktopChrome();
+        const cta = boardEl.querySelector('[data-desktop-connect]');
+        if (cta) {
+          const next = desktopConnectHtml();
+          if (next) cta.outerHTML = next;
+          else cta.remove();
+        }
+        if (popoverEl.classList.contains('visible') && popoverEl.querySelector('.bl-engine-row')) openEnginePopover();
+      }
+      function maybePlanWelcome() {
+        if (!DESKTOP || !accountState.planEnabled) return false;
+        let seen = false;
+        try { seen = localStorage.getItem('chatbranch.planWelcome') === '1'; } catch (_) { /* noop */ }
+        if (seen) return false;
+        try { localStorage.setItem('chatbranch.planWelcome', '1'); } catch (_) { /* noop */ }
+        showPopover(document.getElementById('engineCapsule'),
+          '<div class="bl-pop-title">你正在使用 ChatGPT 套餐</div>' +
+          '<div class="bl-pop-hint">Twig 中符合条件的请求将计入你的 ChatGPT 套餐用量。你可以在 ChatGPT 设置中查看和管理用量。</div>' +
+          '<div class="bl-pop-actions"><a class="bl-pop-btn" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">管理用量</a>' +
+          '<button class="bl-pop-btn primary" data-pop-close>知道了</button></div>');
+        return true;
+      }
+      async function afterDesktopLogin() {
+        stopLoginPolling();
+        await loadEngines(true);
+        if (accountState.planEnabled) {
+          showToast('已连接 ChatGPT');
+          // 欢迎提示优先保留；只有欢迎已展示过时才打开账户面板，避免覆盖首次确认。
+          const welcomed = maybePlanWelcome();
+          if (!welcomed) openEnginePopover();
+        } else {
+          const reason = accountState.lastLoginError;
+          showToast(reason ? ('登录未完成：' + reason) : (accountState.loggedIn ? '已登录，但尚未授权套餐用量' : '未完成登录，请重试'));
+          openEnginePopover();
+        }
+      }
+      async function pollDesktopLogin() {
+        if (!DESKTOP) return;
+        if (Date.now() > loginPollDeadline) {
+          stopLoginPolling();
+          accountState.pending = false;
+          refreshDesktopAuthUI();
+          showToast('授权等待超时，请重试');
+          await loadEngines(true);
+          return;
+        }
+        try {
+          const res = await fetch('/login/status');
+          const data = await res.json();
+          if (res.ok && data) {
+            accountState = Object.assign(accountState, data);
+            refreshDesktopAuthUI();
+            if (!data.pending) { await afterDesktopLogin(); return; }
+          }
+        } catch (_) { /* 继续等待 */ }
+        loginPollTimer = setTimeout(pollDesktopLogin, 1200);
+      }
+      async function startDesktopLogin(forceConsent) {
+        if (!DESKTOP || accountState.pending) return;
+        accountState.pending = true;
+        refreshDesktopAuthUI();
+        showToast('已打开系统浏览器，请在浏览器中完成授权');
+        try {
+          const res = await fetch('/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ forceConsent: !!forceConsent })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || '无法启动登录');
+          stopLoginPolling();
+          loginPollDeadline = Date.now() + 5 * 60 * 1000 + 5000;
+          loginPollTimer = setTimeout(pollDesktopLogin, 900);
+        } catch (error) {
+          accountState.pending = false;
+          refreshDesktopAuthUI();
+          showToast(error.message || '登录启动失败，请稍后重试');
+          loadEngines(true);
+        }
+      }
+      async function cancelDesktopLogin() {
+        stopLoginPolling();
+        try {
+          await fetch('/login/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        } catch (_) { /* noop */ }
+        accountState.pending = false;
+        refreshDesktopAuthUI();
+        showToast('已取消登录');
+        loadEngines(true);
+      }
+      function refreshEngineSelectors() {
+        boardEl.querySelectorAll('[data-model-lane]').forEach(sel => {
+          Array.from(sel.options).forEach(opt => {
+            const e = engineList.find(x => x.id === opt.value);
+            opt.disabled = !isReady(opt.value);
+            opt.textContent = engineLabel(opt.value) + (isReady(opt.value) ? '' : (e && e.installed ? ' · 未登录' : ' · 未安装'));
+          });
+          const lane = getLane(sel.dataset.modelLane);
+          if (lane) sel.value = resolveEngineId(lane.model);
+        });
+        const emptySel = boardEl.querySelector('[data-empty-engine]');
+        if (emptySel) emptySel.innerHTML = readyOptions(lanes[0] && lanes[0].model);
+      }
+      function hidePopover() {
+        popoverEl.classList.remove('visible');
+        popoverEl.innerHTML = '';
+        popoverEl.classList.remove('bl-provider-settings');
+      }
+      function showPopover(anchor, html) {
+        hidePopover();
+        popoverEl.innerHTML = html;
+        popoverEl.classList.toggle('bl-provider-settings', !!popoverEl.querySelector('[data-provider-settings]'));
+        popoverEl.classList.add('visible');
+        const a = anchor.getBoundingClientRect(), p = appEl.getBoundingClientRect();
+        const w = popoverEl.offsetWidth, h = popoverEl.offsetHeight;
+        let left = a.left - p.left, top = a.bottom - p.top + 6;
+        if (left + w > p.width - 8) left = Math.max(8, p.width - w - 8);
+        if (top + h > p.height - 8) top = Math.max(8, a.top - p.top - h - 6);
+        popoverEl.style.left = left + 'px';
+        popoverEl.style.top = top + 'px';
+      }
+      function openEnginePopover() {
+        if (DESKTOP) { openProviderSettings(); return; }
+        const state = accountState;
+        const rows = ENGINE_IDS.map(id => {
+          const e = engineList.find(x => x.id === id) || { id, label: engineLabel(id), installed: false, connected: false, hint: '未检测到该引擎' };
+          const ok = e.installed && e.connected;
+          let action = '';
+          if (DESKTOP) {
+            action = id === 'codex' ? (e.installed ? '<button class="bl-mini-btn" data-engine-refresh="1">检测</button>' : '') : '';
+          } else {
+            action = (id === 'codex' && e.installed && !e.connected)
+              ? '<button class="bl-mini-btn" data-engine-login="codex">连接</button>'
+              : (e.installed ? '<button class="bl-mini-btn" data-engine-refresh="1">检测</button>' : '');
+          }
+          return '<div class="bl-engine-row"><span class="bl-status-dot ' + (ok ? 'ready' : '') + '" style="margin-top:5px"></span>' +
+            '<div class="bl-engine-main"><div class="bl-engine-name">' + escapeHtml(e.label) +
+            '<span class="bl-engine-tag ' + (ok ? 'ready' : '') + '">' + (ok ? '已就绪' : (e.installed ? '未授权' : '未安装')) + '</span></div>' +
+            (e.hint ? '<div class="bl-engine-hint">' + escapeHtml(e.hint) + '</div>' : '') + '</div>' + action + '</div>';
+        }).join('');
+        const ready = readyEngines();
+        const opts = ready.length
+          ? ready.map(e => `<option value="${e.id}" ${e.id === defaultEngine ? 'selected' : ''}>${escapeHtml(e.label)}</option>`).join('')
+          : '<option value="">暂无就绪引擎</option>';
+        let accountBlock = '';
+        if (DESKTOP) {
+          const statusText = state.pending ? '等待浏览器授权…'
+            : (state.planEnabled ? '已授权使用 ChatGPT 套餐'
+              : (state.loggedIn ? '已登录，尚未授权套餐'
+                : (state.email ? '已退出，可重新登录' : '未连接')));
+          accountBlock = '<div class="bl-pop-hint">当前账户：<b>' + escapeHtml(state.email || '未连接') + '</b> · ' + escapeHtml(statusText) + '</div>' +
+            (!state.pending && state.lastLoginError
+              ? '<div class="bl-pop-hint">上次登录未完成：' + escapeHtml(state.lastLoginError) + '</div>'
+              : '');
+        }
+        let desktopActions = '';
+        if (DESKTOP) {
+          if (state.pending) {
+            desktopActions += '<button class="bl-pop-btn" data-desktop-login-cancel>取消登录</button>';
+          } else if (!state.planEnabled) {
+            const consent = state.loggedIn || state.email;
+            desktopActions += '<button class="bl-pop-btn primary" data-desktop-login' + (consent ? ' data-consent="1"' : '') + '>' +
+              (state.loggedIn ? '重新授权并启用套餐' : (state.email ? '重新登录 ChatGPT' : 'Continue with ChatGPT')) + '</button>';
+          } else {
+            desktopActions += '<button class="bl-pop-btn" data-desktop-consent>重新授权套餐</button>';
+          }
+        }
+        const desktopSignout = DESKTOP && (state.planEnabled || state.loggedIn || state.email)
+          ? '<button class="bl-pop-btn" data-desktop-signout>退出 ChatGPT</button>' : '';
+        showPopover(engineCapsuleEl,
+          '<div class="bl-pop-title">' + (DESKTOP ? 'ChatGPT 账户' : '本机引擎') + '</div>' + rows +
+          '<div class="bl-pop-sep"></div>' +
+          (DESKTOP
+            ? accountBlock + '<div class="bl-pop-hint">模型随账户动态获取，额度用量可在 ChatGPT 设置中管理。</div>'
+            : '<div class="bl-default-row"><span>默认引擎</span><select data-default-engine>' + opts + '</select></div>') +
+          '<div class="bl-pop-actions">' + desktopActions + desktopSignout +
+          '<button class="bl-pop-btn" data-engine-refresh="1">重新检测</button>' +
+          '<button class="bl-pop-btn primary" data-pop-close>完成</button></div>');
+      }
+      function openConfirmPopover(anchor, title, message, label, onConfirm) {
+        showPopover(anchor,
+          '<div class="bl-pop-title">' + escapeHtml(title) + '</div>' +
+          '<div class="bl-pop-hint">' + escapeHtml(message) + '</div>' +
+          '<div class="bl-pop-actions"><button class="bl-pop-btn" data-pop-close>取消</button>' +
+          '<button class="bl-pop-btn danger" data-pop-confirm>' + escapeHtml(label) + '</button></div>');
+        popoverConfirm = onConfirm;
+      }
+      function openForkPopover(anchor, items) {
+        showPopover(anchor,
+          '<div class="bl-pop-title">已分出 ' + items.length + ' 条分支</div>' +
+          items.map((it, i) => `<button class="bl-pop-item" data-pop-nav="${i}">${escapeHtml(it.label)}<span class="bl-pop-sub">跳转 ↗</span></button>`).join(''));
+        popoverNav = items;
+      }
+      function openExportPopover() {
+        showPopover(exportBtnEl,
+          '<div class="bl-pop-title">导出成果</div>' +
+          '<button class="bl-pop-item" data-export-md>复制结构化笔记（Markdown）<span class="bl-pop-sub">复制</span></button>' +
+          '<button class="bl-pop-item" data-export-read>打开离线阅读页<span class="bl-pop-sub">系统应用</span></button>');
+      }
+      document.addEventListener('change', event => {
+        const picker = event.target.closest('[data-provider-picker]');
+        if (picker) chooseProvider(picker.value);
+      });
+      document.addEventListener('click', async event => {
+        const button = event.target.closest('[data-provider-open], [data-provider-use], [data-provider-delete], [data-provider-retry], [data-provider-detect], [data-credential-unlock]');
+        if (!button || providerBusy) return;
+        if (button.hasAttribute('data-provider-open')) { openProviderSettings(); return; }
+        if (button.hasAttribute('data-provider-use')) { await chooseProvider(button.dataset.providerUse); return; }
+        if (button.hasAttribute('data-provider-delete') && !window.confirm('删除这条 API Key 配置及其专属钥匙串条目？已有会话不会受影响。')) return;
+        providerBusy = true; button.disabled = true;
+        try {
+          if (button.hasAttribute('data-provider-delete')) providerState = await api('/providers/remove', { id: button.dataset.providerDelete });
+          else if (button.hasAttribute('data-provider-retry')) {
+            await api('/providers/retry', { id: providerState.active });
+            await loadDesktopModels(true);
+          } else if (button.hasAttribute('data-provider-detect')) await loadProviders(true);
+          else if (button.hasAttribute('data-credential-unlock')) {
+            button.textContent = '正在等待系统钥匙串…';
+            showToast('正在读取一次本机凭证。如 macOS 弹出授权窗口，请选择允许或拒绝；最多等待 90 秒。');
+            accountState = Object.assign(accountState, await api('/account/unlock', {}));
+            showToast(accountState.hint || '已读取已有凭证；当前额度未验证');
+          }
+          await loadEngines(false); refreshDesktopAuthUI(); openProviderSettings();
+        } catch (error) { showToast(error.message); }
+        finally { providerBusy = false; button.disabled = false; syncProviderPickers(); }
+      });
+      document.addEventListener('submit', async event => {
+        const form = event.target.closest('[data-provider-form]'); if (!form) return;
+        event.preventDefault(); if (providerBusy) return;
+        const feedback = form.querySelector('[data-provider-feedback]');
+        const keyInput = form.elements.key;
+        let key = keyInput.value; keyInput.value = '';
+        providerBusy = true;
+        const button = form.querySelector('[type=submit]'); button.disabled = true;
+        try {
+          providerState = await api('/providers/add', { provider: form.elements.provider.value, label: form.elements.label.value || '默认 Key', key });
+          key = ''; await loadEngines(false); refreshDesktopAuthUI(); openProviderSettings(); showToast('已保存到系统钥匙串，尚未验证 Key');
+        } catch (error) { feedback.textContent = error.message; }
+        finally { key = ''; providerBusy = false; button.disabled = false; syncProviderPickers(); }
+      });
+      engineCapsuleEl.addEventListener('click', () => {
+        if (popoverEl.classList.contains('visible') && popoverEl.querySelector('[data-default-engine]')) hidePopover();
+        else openEnginePopover();
+      });
+      exportBtnEl.addEventListener('click', () => {
+        if (popoverEl.classList.contains('visible') && popoverEl.querySelector('[data-export-md]')) hidePopover();
+        else openExportPopover();
+      });
+      document.addEventListener('mousedown', e => {
+        if (popoverEl.classList.contains('visible') && !popoverEl.contains(e.target) &&
+            !e.target.closest('#engineCapsule, #exportBtn, [data-delete-lane], [data-fork-turn]')) hidePopover();
+      });
+      popoverEl.addEventListener('click', async e => {
+        if (e.target.closest('[data-pop-close]')) { hidePopover(); return; }
+        if (e.target.closest('[data-engine-refresh]')) {
+          await loadEngines(true); openEnginePopover(); showToast('已重新检测引擎'); return;
+        }
+        if (e.target.closest('[data-desktop-login]')) {
+          const btn = e.target.closest('[data-desktop-login]');
+          hidePopover();
+          await startDesktopLogin(btn.dataset.consent === '1');
+          return;
+        }
+        if (e.target.closest('[data-desktop-consent]')) {
+          hidePopover();
+          await startDesktopLogin(true);
+          return;
+        }
+        if (e.target.closest('[data-desktop-login-cancel]')) {
+          await cancelDesktopLogin();
+          return;
+        }
+        if (e.target.closest('[data-engine-login]')) {
+          // 网页版保留原有本地登录入口；桌面版统一走上面的可取消流程。
+          showToast('请在浏览器中完成 ChatGPT 登录');
+          try {
+            const loginRes = await fetch('/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ engine: 'codex' }) });
+            const loginData = await loginRes.json().catch(() => ({}));
+            if (!loginRes.ok) throw new Error(loginData.error || '连接请求失败');
+            hidePopover();
+            showToast('请在浏览器中完成 ChatGPT 登录');
+            await loadEngines(true);
+          } catch (error) {
+            showToast(error.message || '连接请求失败，请稍后重试');
+            setTimeout(() => loadEngines(true).then(openEnginePopover), 1200);
+          }
+          return;
+        }
+        if (e.target.closest('[data-desktop-signout]')) {
+          try {
+            stopLoginPolling();
+            const res = await fetch('/signout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || '退出失败');
+            hidePopover();
+            showToast(data.remoteRevoked ? '已退出 ChatGPT' : '已在本机退出；远端授权状态未确认');
+            await loadEngines(true);
+          } catch (error) { showToast(error.message || '退出失败，请稍后重试'); }
+          return;
+        }
+        const defSel = e.target.closest('[data-default-engine]');
+        if (defSel) return;
+        const confirmBtn = e.target.closest('[data-pop-confirm]');
+        if (confirmBtn) { const fn = popoverConfirm; hidePopover(); if (fn) fn(); return; }
+        const navBtn = e.target.closest('[data-pop-nav]');
+        if (navBtn) {
+          const item = popoverNav && popoverNav[Number(navBtn.dataset.popNav)];
+          hidePopover(); if (item) jumpToBranch(item); return;
+        }
+        if (e.target.closest('[data-export-md]')) { await exportMarkdown(); return; }
+        if (e.target.closest('[data-export-read]')) { exportReadPage(); return; }
+      });
+      popoverEl.addEventListener('change', e => {
+        const sel = e.target.closest('[data-default-engine]');
+        if (!sel || !sel.value) return;
+        defaultEngine = sel.value;
+        try { localStorage.setItem('chatbranch.defaultEngine', defaultEngine); } catch (_) { /* noop */ }
+        refreshEngineSelectors();
+        showToast('默认引擎已设为 ' + engineLabel(defaultEngine));
+      });
+
+      /* ========================
+         SAMPLE SEED DATA
+         ======================== */
+      function createExampleLanes() {
+        return [
+          {
+            id: 'lane-root', code: '01', title: '主线 · AI 智能眼镜值不值得买', model: resolveEngineId('codex'),
+            parentRefs: [], originQuote: '', isMerge: false, quickPrompts: ['现在买还是等下一代？'], collapsed: false,
+            turns: [
+              {
+                id: 'ex-t1', user: 'AI 智能眼镜现在主要有哪几种形态，各自解决什么问题？', engine: 'codex', engineLabel: 'ChatGPT',
+                aiPlain: '主流形态分三类：无显示音频/拍摄型（如 Ray-Ban Meta）、单色轻显示提示型（如 Even G1）、全彩观影型（如 XREAL）。前两类更接近日常佩戴，第三类更像随身显示器。',
+                aiHtml: '<p>主流形态分三类：</p><ul><li><strong>无显示音频/拍摄型</strong>：第一视角拍摄与语音，出货量最大。</li><li><strong>单色轻显示提示型</strong>：提词、翻译、导航，重量最轻。</li><li><strong>全彩观影型</strong>：主打随身巨幕，更偏便携显示器。</li></ul><p>真正的分水岭是<strong>光学方案</strong>与<strong>佩戴重量</strong>，详见右侧两条分支。</p>'
+              },
+              {
+                id: 'ex-t2', user: '那对普通消费者来说，今年入手会不会太早？', engine: 'codex', engineLabel: 'ChatGPT',
+                aiPlain: '如果你有明确的字幕、提词或第一视角记录刚需，现在买已经能用；若只是好奇，建议等下一代在重量与全彩光波导上的迭代。',
+                aiHtml: '<p>如果你有明确的<strong>实时字幕、演讲提词、第一视角记录</strong>刚需，现在的产品已经能用；若只是好奇尝鲜，建议等下一代在重量与全彩光波导上的迭代。</p>'
+              }
+            ]
+          },
+          {
+            id: 'lane-opt', code: '02', title: '光学方案：光波导值不值', model: resolveEngineId('agy'),
+            parentRefs: [{ laneId: 'lane-root', turnId: 'ex-t1' }], originQuote: '光学方案', isMerge: false,
+            quickPrompts: ['树脂波导什么时候量产？'], collapsed: false,
+            turns: [
+              {
+                id: 'ex-t2a', user: '拆一下光波导 + MicroLED 的成本与光效瓶颈。', engine: 'agy', engineLabel: 'Gemini',
+                aiPlain: 'MicroLED 把画面打进镜片边缘光栅，靠全反射传导到瞳孔前；两次衍射后入眼光效常低于 1%，推高亮度、功耗与发热，这是贵和费电的根源。',
+                aiHtml: '<p>镜腿里的 MicroLED 把画面打进镜片边缘光栅，光线在镜片内<strong>全反射</strong>传导，到瞳孔前再折进眼睛。贵与费电卡在一点：两次衍射后入眼光效常<strong>低于 1%</strong>，户外必须推高亮度，发热与功耗随之上升。</p>'
+              },
+              {
+                id: 'ex-merge', user: '综合 02 和 03 两列，给出光学与场景的折中建议', engine: 'codex', engineLabel: 'ChatGPT',
+                mergeRefs: [{ laneId: 'lane-opt', turnId: 'ex-t2a' }, { laneId: 'lane-comp', turnId: 'ex-t3a' }],
+                aiPlain: '折中方案：优先单色绿光光波导（成本与光效已够量产），场景锁定字幕/提词；全彩与减重留给下一代旗舰。',
+                aiHtml: '<p><strong>折中建议</strong>：现阶段优先<strong>单色绿光光波导</strong>，光效与良率已够量产；场景锁定字幕与提词这类高频刚需。全彩与进一步减重留给下一代旗舰，树脂波导大概率先放量。</p>'
+              }
+            ]
+          },
+          {
+            id: 'lane-comp', code: '03', title: '场景切口：字幕与提词', model: resolveEngineId('codebuddy'),
+            parentRefs: [{ laneId: 'lane-root', turnId: 'ex-t1' }], originQuote: '日常佩戴', isMerge: false,
+            quickPrompts: ['听障字幕付费意愿如何？'], collapsed: false,
+            turns: [
+              {
+                id: 'ex-t3a', user: '有哪些场景是掏手机反而慢一拍的？', engine: 'codebuddy', engineLabel: 'CodeBuddy',
+                aiPlain: '第一视角随手拍、跨语种面对面翻译字幕、演讲提词——这三个瞬间掏手机明显更慢，是已验证的高频刚需。',
+                aiHtml: '<p>跑出真实留存的是<strong>第一视角随手拍</strong>、<strong>跨语种面对面翻译字幕</strong>、<strong>演讲提词</strong>三个瞬间——这些场景掏手机明显慢一拍。</p>'
+              }
+            ]
+          },
+          {
+            id: 'lane-price', code: '04', title: '价格与下一代节奏', model: resolveEngineId('codex'),
+            parentRefs: [{ laneId: 'lane-root', turnId: 'ex-t2' }], originQuote: '等下一代', isMerge: false,
+            quickPrompts: ['二代大概什么时候发布？'], collapsed: false,
+            turns: [
+              {
+                id: 'ex-t4a', user: '现在这代的价格和下一代节奏怎么看？', engine: 'codex', engineLabel: 'ChatGPT',
+                aiPlain: '当前主流价位 2000–4000 元，配近视镜片再加 600–1200 元；下一代的轻量化与全彩升级大概率还要 1–2 年，不急可以等。',
+                aiHtml: '<p>当前主流价位 <strong>2000–4000 元</strong>，定制近视镜片再加 <strong>600–1200 元</strong>。下一代在轻量化与全彩上的升级大概率还需 <strong>1–2 年</strong>；不急的话完全可以等。</p>'
+              }
+            ]
+          }
+        ];
+      }
+
+      /* ========================
+         RENDER
+         ======================== */
+      function forksForTurn(turnId) {
+        const out = [];
+        for (const lane of lanes) {
+          for (const ref of (lane.parentRefs || [])) {
+            if (ref.turnId === turnId) out.push({ laneId: lane.id, turnId: lane.turns[0] && lane.turns[0].id, label: lane.code + ' ' + lane.title });
+          }
+        }
+        return out;
+      }
+      function retrySelectHtml(lane, turn) {
+        const ready = readyEngines();
+        if (ready.length < 2) return '';
+        const current = turn.engine || lane.model;
+        return `<select class="bl-retry-select" data-retry-engine="${turn.id}" title="换一个就绪引擎重试">${ready.map(e => `<option value="${e.id}" ${e.id === current ? 'selected' : ''}>${escapeHtml(e.label)}</option>`).join('')}</select>`;
+      }
+      // 后端 delta.html 优先；旧后端/停止失败态用结构化安全渲染兜底
+      function answerHtml(turn) {
+        if (turn.aiHtml) return turn.aiHtml;
+        if (turn.aiPlain) return renderSafeMarkdown(turn.aiPlain);
+        return '';
+      }
+      function streamStatusInfo(turn) {
+        const active = activeStreams.get(turn.id);
+        const now = Date.now();
+        const elapsed = active ? Math.max(0, Math.floor((now - active.startedAt) / 1000)) : 0;
+        const phase = active ? active.phase : 'waiting';
+        const tool = active ? active.tool : '';
+        let label, hint = '';
+        if (phase === 'text') {
+          const since = active ? Math.max(0, Math.floor((now - active.lastTextAt) / 1000)) : 0;
+          label = '正在回答 · 已用 ' + elapsed + 's';
+          if (since >= 15) hint = '距上次更新已 ' + since + 's，暂未收到新增内容';
+        } else if (phase === 'tool') {
+          label = (tool === 'web_search' ? '正在检索 · 已等待 ' : '正在执行工具 · 已等待 ') + elapsed + 's';
+        } else {
+          label = '等待首段 · 已等待 ' + elapsed + 's';
+        }
+        if (phase !== 'text') {
+          if (elapsed >= 45) hint = '等待时间较长，可继续等待、停止，或手动切换其他引擎';
+          else if (elapsed >= 15) hint = '等待首段中，你可以先查看或继续其他分支';
+        }
+        return { label, hint };
+      }
+      function switchEngineHtml(lane, turn) {
+        const current = turn.engine || lane.model;
+        const others = readyEngines().filter(e => e.id !== current);
+        if (!others.length) return '';
+        return `<select class="bl-stream-switch" data-switch-stream-engine="${turn.id}" title="手动切换到其他就绪引擎"><option value="">切换引擎…</option>${others.map(e => `<option value="${e.id}">${escapeHtml(e.label)}</option>`).join('')}</select>`;
+      }
+      function streamBarHtml(lane, turn) {
+        const info = streamStatusInfo(turn);
+        return `<div class="bl-stream-bar"><span class="bl-stream-engine">${escapeHtml(turn.engineLabel || engineLabel(turn.engine || lane.model))}</span>` +
+          `<span class="bl-stream-status" data-stream-status="${turn.id}">${escapeHtml(info.label)}</span>` +
+          `${switchEngineHtml(lane, turn)}<button class="bl-btn-stop" data-stop-turn="${turn.id}">停止</button></div>` +
+          `<div class="bl-stream-hint" data-stream-hint="${turn.id}">${escapeHtml(info.hint)}</div>`;
+      }
+      function aiCardHtml(lane, turn) {
+        const forks = forksForTurn(turn.id);
+        const forkBadge = forks.length
+          ? `<button class="bl-fork-badge" data-fork-turn="${turn.id}">已分出 ${forks.length} 条分支 ↗</button>` : '';
+        const branchBtn = `<button class="bl-branch-trigger" data-open-branch-lane="${lane.id}" data-open-branch-turn="${turn.id}" data-open-branch-quote="${escapeHtml((turn.aiPlain || '').slice(0, 60))}">向右开分支</button>`;
+        const foot = `<div class="bl-ai-foot" data-ai-foot="${turn.id}"><span class="bl-ai-model">${escapeHtml(turn.engineLabel || engineLabel(turn.engine || lane.model))}${turn.usageTokens ? ' · ' + Number(turn.usageTokens).toLocaleString() + ' tokens' : ''}</span><span style="display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap">${forkBadge}${branchBtn}</span></div>`;
+        const selAttrs = `data-sel-lane="${lane.id}" data-sel-turn="${turn.id}"`;
+        const anchor = `data-ai-anchor="${turn.id}"`;
+        const body = answerHtml(turn);
+        const richContent = extra => `<div class="bl-ai-content rich" data-ai-content="${turn.id}" ${selAttrs}>${body}${extra || ''}</div>`;
+        if (turn.streaming) {
+          const caret = (turn.aiPlain || turn.aiHtml) ? '<span class="bl-stream-caret"></span>' : '';
+          return `<div class="bl-ai-msg is-streaming" data-ai-card="${turn.id}" ${anchor}>${richContent(caret)}` + streamBarHtml(lane, turn) + `</div>`;
+        }
+        if (turn.error) {
+          const content = body || '<span style="color:var(--bl-ink-faint)">未生成正文</span>';
+          return `<div class="bl-ai-msg is-error" data-ai-card="${turn.id}" ${anchor}><div class="bl-ai-content rich" data-ai-content="${turn.id}" ${selAttrs}>${content}</div>` +
+            `<div class="bl-error-box"><div class="bl-error-title">生成失败，请重试</div><div class="bl-error-text">${escapeHtml(turn.error)}</div>` +
+            `<div class="bl-error-actions"><button class="bl-mini-btn" data-regenerate="${turn.id}">重新生成</button>${retrySelectHtml(lane, turn)}</div></div>${foot}</div>`;
+        }
+        if (turn.stopped) {
+          return `<div class="bl-ai-msg is-stopped" data-ai-card="${turn.id}" ${anchor}>${richContent('')}` +
+            `<div class="bl-stopped-note">已停止生成${body ? ' · 已保留已输出内容' : ''}</div>` +
+            `<div class="bl-error-actions"><button class="bl-mini-btn" data-regenerate="${turn.id}">重新生成</button>${retrySelectHtml(lane, turn)}</div>${foot}</div>`;
+        }
+        return `<div class="bl-ai-msg" data-ai-card="${turn.id}" ${anchor}>${richContent('')}${foot}</div>`;
+      }
+      function turnHtml(lane, turn, idx) {
+        const quote = turn.quote || (idx === 0 ? lane.originQuote : '');
+        const mergeNote = turn.mergeRefs
+          ? `<div class="bl-merge-note">合并自 ${turn.mergeRefs.map(r => escapeHtml((getLane(r.laneId) || {}).code || '')).join(' + ')}</div>` : '';
+        let userHtml;
+        if (turn.draft) {
+          const quoteText = turn.mergeRefs
+            ? mergeNote
+            : (quote ? quoteLabel(lane, turn, idx, quote) : '引用这段回答，写下你的追问');
+          userHtml = `<div class="bl-user-msg bl-draft" data-user-anchor="${turn.id}"><div class="bl-draft-quote" title="${escapeHtml(quote || '')}">${quoteText}</div>` +
+            `<div style="display:flex;justify-content:flex-end;margin:4px 0 7px"><select class="bl-model-pill" data-draft-engine="${turn.id}" title="本条提问使用的引擎">${readyOptions(turn.engine || lane.model)}</select></div>` +
+            `<textarea data-draft="${turn.id}" aria-label="${turn.mergeRefs ? '合并问题' : '分支问题'}" placeholder="基于这段引用，你想问什么？">${escapeHtml(turn.user || '')}</textarea>` +
+            `<div class="bl-quick-row"><button class="bl-quick-chip" data-fill="${turn.id}">有哪些具体例子？</button><button class="bl-quick-chip" data-fill="${turn.id}">主要取舍是什么？</button></div>` +
+            `<div class="bl-draft-actions"><button class="bl-btn bl-btn-ghost" data-cancel="${turn.id}">取消</button>` +
+            `<button class="bl-btn bl-btn-primary" data-submit="${turn.id}" ${turn.user && turn.user.trim() ? '' : 'disabled'}>发送</button></div></div>`;
+        } else {
+          userHtml = `<div class="bl-user-msg" data-user-anchor="${turn.id}">${mergeNote}${quote ? `<div class="bl-draft-quote" title="${escapeHtml(quote)}">${quoteLabel(lane, turn, idx, quote)}</div>` : ''}<span class="bl-question-text">${escapeHtml(turn.user)}</span></div>`;
+        }
+        return `${turn.mergeRefs ? `<div class="bl-merge-spacer" data-merge-spacer="${turn.id}"></div>` : ''}` +
+          `<div class="bl-turn ${turn.mergeRefs ? 'bl-merge-turn' : ''}" data-turn-id="${turn.id}" data-turn-index="${idx}">${userHtml}${turn.draft ? '' : aiCardHtml(lane, turn)}</div>`;
+      }
+      function emptyCardHtml(lane) {
+        return `<div class="bl-empty"><div class="bl-empty-card">
+          <span class="bl-empty-badge">Twig · 从这里开始</span>
+          <div class="bl-empty-title">从一段文字，长出一条思路</div>
+          <div class="bl-empty-sub">提出第一个问题，再从回答里划选文字分支、勾选多列合并，把一次提问长成一棵调研树。</div>
+          ${DESKTOP ? desktopConnectHtml() : ''}
+          <div class="bl-steps">
+            <div class="bl-step"><span class="bl-step-num">1</span><span>划选任意回答中的词句，点「基于引用开分支」</span></div>
+            <div class="bl-step"><span class="bl-step-num">2</span><span>勾选两列以上列头的方框，点底部「合并分支」</span></div>
+            <div class="bl-step"><span class="bl-step-num">3</span><span>按 <b>G</b> 键全局俯瞰，一眼看清整棵树</span></div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px">
+            <span style="font-size:11px;color:var(--bl-ink-muted)">使用引擎</span>
+            <select class="bl-model-pill" data-empty-engine title="首屏提问使用的引擎">${readyOptions(lane.model)}</select>
+          </div>
+          <div class="bl-input-wrap">
+            <textarea class="bl-textarea" rows="2" data-empty-input placeholder="输入你的第一个问题，回车发送…"></textarea>
+            <button class="bl-send-btn" data-empty-send title="发送"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"></line><polyline points="5 12 12 5 19 12"></polyline></svg></button>
+          </div>
+          <div class="bl-empty-chips">
+            <button class="bl-quick-chip" data-empty-chip="对比三种本地模型推理框架">对比三种本地模型推理框架</button>
+            <button class="bl-quick-chip" data-empty-chip="拆解 AI Agent 记忆架构">拆解 AI Agent 记忆架构</button>
+            <button class="bl-quick-chip" data-empty-chip="分析智能眼镜光学方案取舍">分析智能眼镜光学方案取舍</button>
+          </div>
+          <div class="bl-empty-foot"><button class="bl-link-btn" data-load-example>体验示例调研树</button><span style="font-size:10.5px;color:var(--bl-ink-faint)">Enter 发送 · Shift+Enter 换行</span></div>
+        </div></div>`;
+      }
+      function collapsedHtml(lane) {
+        const isSelected = selectedLaneIds.has(lane.id);
+        return `<div class="bl-collapsed-bar" data-collapsed-lane="${lane.id}" data-expand-lane="${lane.id}" title="点击展开 ${escapeHtml(lane.title)}">
+          <div class="bl-collapsed-top">
+            <button class="bl-check ${isSelected ? 'checked' : ''}" data-select-lane="${lane.id}" title="勾选合并分支">${isSelected ? '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>' : ''}</button>
+            <span class="bl-collapsed-code">${escapeHtml(lane.code)}</span>
+          </div>
+          <div class="bl-collapsed-title">${escapeHtml(lane.title)}</div>
+          <button class="bl-collapsed-expand" data-expand-lane="${lane.id}" title="展开分支"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg></button>
+        </div>`;
+      }
+      function renderLanes() {
+        queueSave();
+        laneCountPillEl.textContent = lanes.length + ' 列分支';
+        boardEl.querySelectorAll('.bl-lane').forEach(el => el.remove());
+        const isEmpty = lanes.length === 1 && lanes[0].turns.length === 0;
+        lanes.forEach(lane => {
+          lane.model = resolveEngineId(lane.model);
+          const laneEl = document.createElement('section');
+          laneEl.className = 'bl-lane' + (selectedLaneIds.has(lane.id) ? ' is-selected' : '') + (lane.collapsed ? ' is-collapsed' : '');
+          laneEl.dataset.laneId = lane.id;
+          if (lane.collapsed) {
+            laneEl.innerHTML = collapsedHtml(lane);
+          } else {
+            const isSelected = selectedLaneIds.has(lane.id);
+            const modelOpts = ENGINE_IDS.map(id => {
+              const e = engineList.find(x => x.id === id);
+              const ok = isReady(id);
+              const label = engineLabel(id) + (ok ? '' : (e && e.installed ? ' · 未登录' : ' · 未安装'));
+              return `<option value="${id}" ${lane.model === id ? 'selected' : ''} ${ok ? '' : 'disabled'}>${escapeHtml(label)}</option>`;
+            }).join('');
+            const deleteBtn = (lane.parentRefs && lane.parentRefs.length)
+              ? `<button class="bl-icon-btn danger" data-delete-lane="${lane.id}" title="删除该分支"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 14H6L5 6"></path></svg></button>` : '';
+            const head = `<div class="bl-lane-head">
+              <button class="bl-check ${isSelected ? 'checked' : ''}" data-select-lane="${lane.id}" title="勾选合并分支" aria-label="勾选分支">${isSelected ? '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>' : ''}</button>
+              <span class="bl-lane-code">${escapeHtml(lane.code)}</span>
+              <input class="bl-lane-title-input" data-rename-lane="${lane.id}" value="${escapeHtml(lane.title)}" aria-label="分支名称" />
+              <select class="bl-model-pill" data-model-lane="${lane.id}" title="切换本列引擎">${modelOpts}</select>
+              ${deleteBtn}
+              <button class="bl-icon-btn" data-collapse-lane="${lane.id}" title="收起该列"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></svg></button>
+            </div>`;
+            let body;
+            if (isEmpty) {
+              body = emptyCardHtml(lane);
+            } else {
+              const turnsHtml = lane.turns.map((turn, idx) => turnHtml(lane, turn, idx)).join('');
+              const quickHtml = (lane.quickPrompts || []).map(q => `<button class="bl-quick-chip" data-quick-lane="${lane.id}" data-quick-text="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('');
+              body = `<div class="bl-lane-body"><div class="bl-lane-spacer" data-spacer-for="${lane.id}" style="height:0px"></div><div class="bl-thread" data-thread-for="${lane.id}">${turnsHtml}
+                <div class="bl-composer">${quickHtml ? `<div class="bl-quick-row">${quickHtml}</div>` : ''}${composerQuoteHtml(lane.id)}
+                  <div class="bl-input-wrap"><textarea class="bl-textarea" rows="1" placeholder="顺着这一列继续纵向追问…" data-input-lane="${lane.id}"></textarea>
+                  <button class="bl-send-btn" data-send-lane="${lane.id}" title="发送"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"></line><polyline points="5 12 12 5 19 12"></polyline></svg></button></div>
+                </div></div></div>`;
+            }
+            laneEl.innerHTML = head + body;
+          }
+          boardEl.appendChild(laneEl);
+        });
+        layoutSpacersAndLines();
+      }
+      function refreshTurnCard(lane, turn) {
+        const wrap = boardEl.querySelector(`[data-turn-id="${turn.id}"]`);
+        if (!wrap) { renderLanes(); return; }
+        const tmp = document.createElement('div');
+        tmp.innerHTML = turnHtml(lane, turn, lane.turns.indexOf(turn));
+        const fresh = tmp.querySelector('[data-turn-id]');
+        if (fresh) wrap.replaceWith(fresh);
+        else renderLanes();
+      }
+
+      /* ========================
+         GEOMETRY
+         ======================== */
+      function rect(el) {
+        const r = el.getBoundingClientRect(), b = boardEl.getBoundingClientRect();
+        return { x: r.left - b.left, y: r.top - b.top, w: r.width, h: r.height, right: r.right - b.left, bottom: r.bottom - b.top };
+      }
+      const ai = id => boardEl.querySelector(`[data-ai-anchor="${id}"]`);
+      const user = id => boardEl.querySelector(`[data-user-anchor="${id}"]`);
+      const laneBar = id => boardEl.querySelector(`[data-collapsed-lane="${id}"]`);
+      function scheduleLayout() {
+        if (rafLayoutPending) return;
+        rafLayoutPending = true;
+        requestAnimationFrame(() => { rafLayoutPending = false; layoutSpacersAndLines(); });
+      }
+      function layoutSpacersAndLines() {
+        if (zoomAnimation) { zoomAnimation.cancel(); zoomAnimation = null; }
+        boardEl.style.transform = 'none'; void boardEl.offsetWidth;
+        boardEl.querySelectorAll('.bl-lane-spacer,.bl-merge-spacer').forEach(el => el.style.height = '0px');
+        const count = lanes.reduce((n, l) => n + l.turns.length, 0) + 1;
+        for (let pass = 0; pass < count; pass++) {
+          let changed = false;
+          for (const lane of lanes) {
+            if (lane.collapsed) continue;
+            if (lane.parentRefs.length === 1 && user(lane.turns[0] && lane.turns[0].id)) {
+              const p = ai(lane.parentRefs[0].turnId), sp = boardEl.querySelector(`[data-spacer-for="${lane.id}"]`);
+              if (p && sp) {
+                const pr = rect(p), u = rect(user(lane.turns[0].id)), old = parseFloat(sp.style.height) || 0;
+                const h = Math.max(0, old + pr.y + pr.h * .5 + 38 - u.y);
+                if (Math.abs(old - h) > .1) { sp.style.height = h + 'px'; changed = true; }
+              }
+            }
+            for (const turn of lane.turns.filter(t => t.mergeRefs)) {
+              const sp = boardEl.querySelector(`[data-merge-spacer="${turn.id}"]`), u = user(turn.id);
+              const bottoms = turn.mergeRefs.map(r => ai(r.turnId)).filter(Boolean).map(el => rect(el).bottom);
+              if (!sp || !u || !bottoms.length) continue;
+              const old = parseFloat(sp.style.height) || 0, h = Math.max(0, old + Math.max(...bottoms) + 44 - rect(u).y);
+              if (Math.abs(old - h) > .1) { sp.style.height = h + 'px'; changed = true; }
+            }
+          }
+          if (!changed) break;
+        }
+        naturalW = boardEl.offsetWidth; naturalH = Math.max(boardEl.offsetHeight, viewportEl.clientHeight);
+        svgLayerEl.setAttribute('viewBox', `0 0 ${naturalW} ${naturalH}`);
+        svgLayerEl.style.width = naturalW + 'px'; svgLayerEl.style.height = naturalH + 'px';
+        geometry = []; const pieces = [];
+        const add = (kind, from, to, points) => {
+          geometry.push({ kind, from, to, points });
+          pieces.push(`<g data-edge-from="${from}" data-edge-to="${to}" data-kind="${kind}"><path d="M ${points.map(p => p.join(' ')).join(' L ')}" fill="none" stroke="${kind === 'merge' ? '#16a34a' : '#3f3f46'}" stroke-width="${kind === 'merge' ? 1.5 : 1.15}" vector-effect="non-scaling-stroke"/><circle cx="${points[points.length - 1][0]}" cy="${points[points.length - 1][1]}" r="2.5" fill="${kind === 'merge' ? '#16a34a' : '#3f3f46'}"/></g>`);
+        };
+        lanes.forEach(lane => {
+          const firstAnchor = user(lane.turns[0] && lane.turns[0].id) || laneBar(lane.id);
+          if (lane.parentRefs.length === 1 && firstAnchor) {
+            const ref = lane.parentRefs[0], p = ai(ref.turnId);
+            if (p) {
+              const pr = rect(p), ur = rect(firstAnchor), x = ur.right - (lane.collapsed ? 14 : 18), y = pr.y + pr.h * .5;
+              add('fork', ref.laneId, lane.id, [[pr.right, y], [x, y], [x, ur.y - 1]]);
+            }
+          }
+          if (lane.collapsed) return;
+          lane.turns.filter(t => t.mergeRefs).forEach(t => {
+            const ur = rect(user(t.id)), x = ur.right - 18, y = ur.y - 1;
+            t.mergeRefs.forEach(ref => {
+              const p = ai(ref.turnId); if (!p) return;
+              const pr = rect(p), sx = ref.laneId === lane.id ? x : pr.right - 18;
+              add('merge', ref.laneId, lane.id, ref.laneId === lane.id ? [[sx, pr.bottom], [x, y]] : [[sx, pr.bottom], [sx, y - 16], [x, y - 16], [x, y]]);
+            });
+          });
+        });
+        svgLayerEl.innerHTML = pieces.join(''); updateEdgeHover(); applyZoomGeometry();
+      }
+      function applyZoomGeometry() {
+        const vw = viewportEl.clientWidth, vh = viewportEl.clientHeight;
+        if (mode === 'overview') {
+          overviewScale = Math.min(.72, (vw - 40) / Math.max(1, naturalW), (vh - 64) / Math.max(1, naturalH));
+          const x = Math.max(20, (vw - naturalW * overviewScale) / 2), y = 40;
+          zoomSizerEl.style.width = vw + 'px'; zoomSizerEl.style.height = vh + 'px';
+          const labels = [];
+          lanes.forEach(l => {
+            const laneEl = boardEl.querySelector(`[data-lane-id="${l.id}"]`);
+            if (!laneEl) return;
+            const lr = rect(laneEl);
+            const mw = l.collapsed ? Math.max(46, lr.w * overviewScale - 6) : lr.w * overviewScale - 6;
+            const ml = l.collapsed ? x + lr.x * overviewScale + lr.w * overviewScale / 2 - mw / 2 : x + lr.x * overviewScale + 3;
+            labels.push(`<div class="bl-mini-head" style="left:${ml}px;top:8px;width:${mw}px;min-width:${mw}px" data-hover-lane="${l.id}"><input type="checkbox" aria-label="选择 ${escapeHtml(l.code)} 合并" data-mini-select="${l.id}" ${selectedLaneIds.has(l.id) ? 'checked' : ''}><button data-nav-lane="${l.id}">${escapeHtml(l.code)}</button></div>`);
+            if (l.collapsed) return;
+            l.turns.forEach(t => {
+              const el = user(t.id); if (!el) return;
+              const r = rect(el);
+              const fullText = (t.user && t.user.trim()) ? t.user.trim() : '输入分支问题';
+              const microText = fullText.replace(/\s*\n\s*/g, ' ');
+              labels.push(`<button class="bl-micro" data-nav-lane="${l.id}" data-nav-turn="${t.id}" data-hover-lane="${l.id}" title="${escapeHtml(fullText)}" style="left:${x + r.x * overviewScale}px;top:${y + r.y * overviewScale}px;width:${r.w * overviewScale}px;height:${r.h * overviewScale}px">${escapeHtml(microText)}</button>`);
+            });
+          });
+          captionLayerEl.innerHTML = labels.join('');
+          boardEl.style.transform = `translate(${x}px,${y}px) scale(${overviewScale})`;
+          captionLayerEl.querySelectorAll('[data-mini-select]').forEach(el => el.onchange = () => toggleSelectLane(el.dataset.miniSelect));
+          captionLayerEl.querySelectorAll('[data-nav-lane]').forEach(el => el.onclick = () => focusLaneInNormal(el.dataset.navLane, el.dataset.navTurn));
+          captionLayerEl.querySelectorAll('[data-hover-lane]').forEach(el => {
+            el.onmouseenter = () => { hoveredLaneId = el.dataset.hoverLane; updateEdgeHover(); };
+            el.onmouseleave = () => { hoveredLaneId = null; updateEdgeHover(); };
+          });
+        } else {
+          zoomSizerEl.style.width = naturalW + 'px'; zoomSizerEl.style.height = naturalH + 'px';
+          boardEl.style.transform = ''; captionLayerEl.innerHTML = '';
+        }
+      }
+      function updateEdgeHover() {
+        const related = hoveredLaneId ? getRelatedLaneIds(hoveredLaneId) : null;
+        svgLayerEl.querySelectorAll('g').forEach(g => {
+          const on = !related || (related.has(g.dataset.edgeFrom) && related.has(g.dataset.edgeTo));
+          g.style.opacity = on ? '1' : '.14';
+          g.querySelector('path').style.strokeWidth = related && on ? '2.2' : '';
+        });
+      }
+      function getRelatedLaneIds(laneId) {
+        const rel = new Set([laneId]);
+        const walkUp = id => {
+          const l = getLane(id); if (!l) return;
+          [...l.parentRefs, ...l.turns.flatMap(t => t.mergeRefs || [])].forEach(ref => {
+            if (!rel.has(ref.laneId)) { rel.add(ref.laneId); walkUp(ref.laneId); }
+          });
+        };
+        const walkDown = id => lanes.forEach(l => {
+          if ([...l.parentRefs, ...l.turns.flatMap(t => t.mergeRefs || [])].some(r => r.laneId === id) && !rel.has(l.id)) {
+            rel.add(l.id); walkDown(l.id);
+          }
+        });
+        walkUp(laneId); walkDown(laneId);
+        return rel;
+      }
+      function setMode(next) {
+        const previous = boardEl.style.transform || 'none';
+        mode = next; hideSelPop(); hidePopover(); hoveredLaneId = null;
+        appEl.classList.toggle('mode-overview', mode === 'overview');
+        btnNormal.classList.toggle('active', mode === 'normal'); btnOverview.classList.toggle('active', mode === 'overview');
+        btnNormal.setAttribute('aria-selected', mode === 'normal'); btnOverview.setAttribute('aria-selected', mode === 'overview');
+        hintTextEl.textContent = mode === 'overview'
+          ? '全局俯瞰 · 点击问题回到原位置 · 勾选顶部方框合并分支'
+          : '划选回答开分支 · 同列向下追问 · 勾选多列后向下合并 · G 切换俯瞰';
+        layoutSpacersAndLines();
+        if (mode === 'overview') viewportEl.scrollTo(0, 0);
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) zoomAnimation = boardEl.animate([{ transform: previous }, { transform: boardEl.style.transform || 'none' }], { duration: 250, easing: 'cubic-bezier(.22,1,.36,1)' });
+      }
+      function focusLaneInNormal(laneId, turnId) {
+        const previous = mode === 'overview' ? boardEl.style.transform : null;
+        if (mode === 'overview') setMode('normal');
+        if (zoomAnimation) { zoomAnimation.cancel(); zoomAnimation = null; }
+        const laneEl = boardEl.querySelector(`[data-lane-id="${laneId}"]`);
+        const target = (turnId && user(turnId)) || (laneEl && (laneEl.querySelector('.bl-user-msg') || laneEl.querySelector('[data-collapsed-lane]')));
+        if (!target) return;
+        const r = rect(target);
+        viewportEl.scrollTo({ left: Math.max(0, r.x + r.w / 2 - viewportEl.clientWidth / 2), top: Math.max(0, r.y + r.h / 2 - viewportEl.clientHeight / 2), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+        target.classList.remove('is-pulse'); void target.offsetWidth; target.classList.add('is-pulse');
+        if (previous && !matchMedia('(prefers-reduced-motion: reduce)').matches) zoomAnimation = boardEl.animate([{ transform: previous }, { transform: 'none' }], { duration: 250, easing: 'cubic-bezier(.22,1,.36,1)' });
+      }
+
+      /* ========================
+         SSE STREAMING
+         ======================== */
+      function collectMessages(lane, turn) {
+        const messages = [], seen = new Set();
+        function collect(column) {
+          if (!column || seen.has('lane:' + column.id)) return;
+          seen.add('lane:' + column.id);
+          for (const ref of (column.parentRefs || [])) collect(getLane(ref.laneId));
+          for (const item of column.turns) {
+            if (seen.has(item.id)) continue;
+            seen.add(item.id);
+            for (const ref of (item.mergeRefs || [])) collect(getLane(ref.laneId));
+            if (item !== turn && !item.draft && !item.streaming && !item.typing && (item.aiPlain || item.aiHtml)) {
+              messages.push({
+                branch: column.code,
+                quote: item.quote || (column.turns[0] === item ? column.originQuote : '') || '',
+                question: item.user,
+                answer: item.aiPlain || ''
+              });
+            }
+          }
+        }
+        collect(lane);
+        messages.push({ branch: lane.code, quote: turn.quote || (lane.turns[0] === turn ? lane.originQuote : '') || '', question: turn.user, answer: '' });
+        return messages;
+      }
+      function turnMode(lane, turn) {
+        if (turn.mergeRefs && turn.mergeRefs.length) return 'merge';
+        if ((lane.parentRefs || []).length && lane.turns[0] === turn) return 'branch';
+        return 'normal';
+      }
+      function clearStreamRuntime(turnId, expected) {
+        const active = activeStreams.get(turnId);
+        if (!active || (expected && active !== expected)) return;
+        if (active.timer) { clearInterval(active.timer); active.timer = null; }
+        activeStreams.delete(turnId);
+        streamTextPending.delete(turnId);
+      }
+      function clearAllStreamRuntimes() {
+        for (const [turnId, active] of Array.from(activeStreams.entries())) {
+          active.switching = true;
+          if (active.timer) { clearInterval(active.timer); active.timer = null; }
+          try { active.controller.abort(); } catch (_) { /* noop */ }
+          activeStreams.delete(turnId);
+          streamTextPending.delete(turnId);
+        }
+      }
+      function refreshStreamStatus(turnId) {
+        const active = activeStreams.get(turnId);
+        const found = findTurn(turnId);
+        if (!active || !found) return;
+        const info = streamStatusInfo(found.turn);
+        // 只原地更新状态文本，不整列重绘、不滚动、不抢占焦点
+        const labelEl = boardEl.querySelector(`[data-stream-status="${turnId}"]`);
+        if (labelEl) labelEl.textContent = info.label;
+        const hintEl = boardEl.querySelector(`[data-stream-hint="${turnId}"]`);
+        if (hintEl) hintEl.textContent = info.hint;
+      }
+      function updateStreamContent(turn) {
+        streamTextPending.set(turn.id, { text: turn.aiPlain || '', html: turn.aiHtml || '', streaming: true });
+        if (rafTextPending) return;
+        rafTextPending = true;
+        requestAnimationFrame(() => {
+          rafTextPending = false;
+          streamTextPending.forEach((entry, id) => {
+            const el = boardEl.querySelector(`[data-ai-content="${id}"]`);
+            if (!el) return;
+            // 后端 markdown-it-py 安全结果优先，兜底用前端结构化安全渲染
+            el.innerHTML = entry.html || renderSafeMarkdown(entry.text);
+            if (entry.streaming && (entry.text || entry.html)) {
+              const caret = document.createElement('span');
+              caret.className = 'bl-stream-caret';
+              el.appendChild(caret);
+            }
+          });
+          streamTextPending.clear();
+          scheduleLayout();
+        });
+      }
+      async function startStream(lane, turn) {
+        if (activeStreams.has(turn.id)) return;
+        const controller = new AbortController();
+        const active = {
+          controller, laneId: lane.id, turnId: turn.id,
+          startedAt: Date.now(), lastTextAt: Date.now(),
+          phase: 'waiting', tool: '', switching: false, timer: null
+        };
+        active.timer = setInterval(() => refreshStreamStatus(turn.id), 1000);
+        activeStreams.set(turn.id, active);
+        turn.streaming = true; turn.error = null; turn.stopped = false; turn.typing = false;
+        turn.aiPlain = ''; turn.aiHtml = ''; turn.usageTokens = undefined;
+        turn.engine = resolveEngineId(turn.engine || lane.model);
+        turn.engineLabel = engineLabel(turn.engine);
+        lane.model = turn.engine;
+        renderLanes();
+        scheduleLayout();
+        const engine = turn.engine;
+        const modeValue = turnMode(lane, turn);
+        const messages = collectMessages(lane, turn);
+        let finished = false;
+        try {
+          if (DESKTOP && !providerReady()) throw new Error('请先在接入设置中连接账户或添加 API Key。');
+          if (DESKTOP && !desktopModel) throw new Error('模型目录不可用，请刷新模型列表后重试');
+          const response = await fetch('/ask-stream', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ engine, mode: modeValue, messages, model: DESKTOP ? desktopModel : undefined, provider: DESKTOP ? providerState.active : undefined }),
+            signal: controller.signal
+          });
+          if (!response.ok) {
+            let msg = '请求失败（' + response.status + '）';
+            try { const d = await response.json(); if (d && d.error) msg = d.error; } catch (_) { /* noop */ }
+            throw new Error(msg);
+          }
+          if (!response.body) throw new Error('当前浏览器不支持流式响应');
+          const reader = response.body.getReader(), decoder = new TextDecoder();
+          let buffer = '', eventName = '', dataLines = [];
+          const dispatch = () => {
+            if (!dataLines.length) { eventName = ''; return; }
+            const raw = dataLines.join('\n');
+            dataLines = [];
+            let data = {};
+            try { data = JSON.parse(raw); } catch (_) { eventName = ''; return; }
+            if (eventName === 'status') {
+              if (data.engineLabel) turn.engineLabel = data.engineLabel;
+              // 只接受后端真实工具/等待事件；已有正文后不降级为等待态
+              if (typeof data.state === 'string' && active.phase !== 'text') {
+                if (data.state === 'tool') { active.phase = 'tool'; active.tool = typeof data.tool === 'string' ? data.tool : ''; }
+                else if (data.state === 'waiting') { active.phase = 'waiting'; active.tool = ''; }
+              }
+              refreshStreamStatus(turn.id);
+            } else if (eventName === 'delta') {
+              if (typeof data.text === 'string') turn.aiPlain = data.text;
+              else if (typeof data.delta === 'string') turn.aiPlain = (turn.aiPlain || '') + data.delta;
+              if (typeof data.html === 'string') turn.aiHtml = data.html;
+              else turn.aiHtml = '';
+              active.phase = 'text'; active.tool = ''; active.lastTextAt = Date.now();
+              updateStreamContent(turn);
+              refreshStreamStatus(turn.id);
+            } else if (eventName === 'usage') {
+              const count = Number(data.total_tokens || (Number(data.input_tokens || data.prompt_tokens || 0) + Number(data.output_tokens || data.completion_tokens || 0)));
+              if (Number.isFinite(count) && count >= 0) turn.usageTokens = count;
+            } else if (eventName === 'done') {
+              turn.aiPlain = data.answer || turn.aiPlain || '';
+              turn.aiHtml = data.html || '';
+              turn.engine = data.engine || engine;
+              turn.engineLabel = data.engineLabel || engineLabel(turn.engine);
+              finished = true;
+            } else if (eventName === 'error') {
+              if (typeof data.partial === 'string' && data.partial.length > (turn.aiPlain || '').length) {
+                turn.aiPlain = data.partial;
+                updateStreamContent(turn);
+              }
+              turn.error = data.error || '生成失败，请稍后重试';
+              if (data.code === 'usage_limit') showToast('用量已达上限，请在「管理用量」中查看');
+            }
+            eventName = '';
+          };
+          for (;;) {
+            const result = await reader.read();
+            if (result.done) break;
+            buffer += decoder.decode(result.value, { stream: true });
+            let nl;
+            while ((nl = buffer.indexOf('\n')) >= 0) {
+              let line = buffer.slice(0, nl);
+              buffer = buffer.slice(nl + 1);
+              if (line.endsWith('\r')) line = line.slice(0, -1);
+              if (line === '') { dispatch(); continue; }
+              if (line.startsWith('event:')) eventName = line.slice(6).trim();
+              else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+            }
+          }
+          buffer += decoder.decode();
+          if (buffer.trim()) {
+            const line = buffer.replace(/\r$/, '');
+            if (line.startsWith('event:')) eventName = line.slice(6).trim();
+            else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+            if (line === '') dispatch();
+          }
+          dispatch();
+        } catch (error) {
+          if (error && error.name === 'AbortError') {
+            // 保留部分输出，绝不退回 draft；手动切换引擎不标记为 stopped
+            if (!finished && !active.switching) turn.stopped = true;
+          } else if (!finished && !active.switching) {
+            turn.error = (error && error.message) || '生成失败，请稍后重试';
+          }
+        } finally {
+          const isCurrent = activeStreams.get(turn.id) === active;
+          clearStreamRuntime(turn.id, active);
+          if (!isCurrent) return; // 已被手动切换引擎或删除分支接管，不覆盖新请求状态
+          turn.streaming = false;
+          if (!turn.error && !turn.stopped) lane.summary = (turn.aiPlain || '').slice(0, 160);
+          refreshTurnCard(lane, turn);
+          scheduleLayout();
+          queueSave();
+        }
+      }
+      function stopTurn(turnId) {
+        const active = activeStreams.get(turnId);
+        if (active) {
+          if (active.timer) { clearInterval(active.timer); active.timer = null; }
+          try { active.controller.abort(); } catch (_) { /* noop */ }
+          return; // 由 startStream 的 finally 统一清理计时器并刷新卡片
+        }
+        const found = findTurn(turnId);
+        if (found && found.turn.streaming) {
+          found.turn.streaming = false; found.turn.stopped = true;
+          refreshTurnCard(found.lane, found.turn); scheduleLayout(); queueSave();
+        }
+      }
+      function switchStreamEngine(turnId, engineId) {
+        const found = findTurn(turnId);
+        if (!found || !isReady(engineId)) return;
+        const active = activeStreams.get(turnId);
+        if (active) {
+          active.switching = true;
+          if (active.timer) { clearInterval(active.timer); active.timer = null; }
+          try { active.controller.abort(); } catch (_) { /* noop */ }
+        }
+        clearStreamRuntime(turnId, active);
+        const { lane, turn } = found;
+        // 保留原 question/quote/quoteTurnId/mergeRefs，仅切换引擎后重新提问
+        turn.error = null; turn.stopped = false;
+        turn.engine = engineId; lane.model = engineId;
+        showToast('已切换为 ' + engineLabel(engineId) + '，重新提问');
+        startStream(lane, turn);
+      }
+      function regenerateTurn(turnId) {
+        if (activeStreams.has(turnId)) return;
+        const found = findTurn(turnId);
+        if (!found) return;
+        found.turn.error = null; found.turn.stopped = false;
+        startStream(found.lane, found.turn);
+      }
+
+      /* ========================
+         BRANCH LIFECYCLE
+         ======================== */
+      function sendFollowUp(laneId, text) {
+        const clean = String(text || '').trim();
+        if (!clean) return;
+        const lane = getLane(laneId); if (!lane) return;
+        const pendingQuote = pendingQuotes.get(laneId);
+        const turn = { id: newId('t'), user: clean, aiModel: lane.model, engine: lane.model, aiHtml: '', aiPlain: '' };
+        if (pendingQuote) {
+          turn.quote = pendingQuote.text;
+          turn.quoteTurnId = pendingQuote.turnId;
+          pendingQuotes.delete(laneId);
+        }
+        lane.turns.push(turn);
+        startStream(lane, turn);
+      }
+      function sendEmptyQuestion() {
+        const ta = boardEl.querySelector('[data-empty-input]');
+        const text = String((ta && ta.value) || '').trim();
+        if (!text) { if (ta) ta.focus(); return; }
+        const sel = boardEl.querySelector('[data-empty-engine]');
+        const lane = lanes[0];
+        if (sel && isReady(sel.value)) lane.model = sel.value;
+        if (chatTitle === DEFAULT_TITLE) { chatTitle = text.slice(0, 16); updateTitleUI(); }
+        sendFollowUp(lane.id, text);
+      }
+      function createBranch(parentLaneId, parentTurnId, quoteText) {
+        const parent = getLane(parentLaneId); if (!parent) return;
+        const id = newId('lane'), tid = newId('t');
+        const siblings = lanes.filter(l => (l.parentRefs || [])[0] && l.parentRefs[0].laneId === parentLaneId).length;
+        const chosenEngine = resolveEngineId(defaultEngine);
+        const lane = {
+          id, code: parent.code + '.' + (siblings + 1), title: DEFAULT_BRANCH_TITLE,
+          model: chosenEngine, parentRefs: [{ laneId: parentLaneId, turnId: parentTurnId }],
+          originQuote: String(quoteText || '上一条回答').trim(), isMerge: false,
+          quickPrompts: [], collapsed: false,
+          turns: [{ id: tid, user: '', draft: true, aiModel: chosenEngine, engine: chosenEngine }]
+        };
+        lanes.splice(lanes.indexOf(parent) + 1, 0, lane);
+        if (mode === 'overview') setMode('normal');
+        renderLanes(); focusLaneInNormal(id, tid);
+        const draft = boardEl.querySelector(`[data-draft="${tid}"]`);
+        if (draft) draft.focus({ preventScroll: true });
+      }
+      function mergeSelectedLanes() {
+        const picked = lanes.filter(l => selectedLaneIds.has(l.id));
+        if (picked.length < 2) return;
+        const refs = picked.map(l => {
+          const done = [...l.turns].reverse().find(t => !t.draft && !t.streaming && !t.typing && !t.error && !t.stopped && (t.aiPlain || t.aiHtml));
+          return { laneId: l.id, turnId: done ? done.id : null };
+        });
+        if (refs.some(r => !r.turnId)) { showToast('请先完成所选分支的问题，再合并'); return; }
+        if (mode === 'overview') setMode('normal');
+        const lane = picked[0], tid = newId('merge');
+        lane.turns.push({
+          id: tid, draft: true,
+          user: `合并 ${picked.map(l => l.code).join('、')} 的关键结论，给出共同判断与下一步建议。`,
+          mergeRefs: refs, aiModel: lane.model, engine: lane.model
+        });
+        selectedLaneIds.clear(); updateMergeDock(); renderLanes(); focusLaneInNormal(lane.id, tid);
+        const draft = boardEl.querySelector(`[data-draft="${tid}"]`);
+        if (draft) draft.focus({ preventScroll: true });
+      }
+      function submitDraft(id) {
+        const found = findTurn(id); if (!found) return;
+        const { lane, turn } = found;
+        const input = boardEl.querySelector(`[data-draft="${id}"]`);
+        const text = String((input && input.value) || '').trim();
+        if (!text) { if (input) input.focus(); return; }
+        const engineSel = boardEl.querySelector(`[data-draft-engine="${id}"]`);
+        if (engineSel && isReady(engineSel.value)) turn.engine = engineSel.value;
+        turn.user = text; turn.draft = false;
+        if ((lane.title === DEFAULT_BRANCH_TITLE || !lane.title.trim()) && lane.turns[0] === turn && lane.parentRefs.length) {
+          lane.title = text.slice(0, 12) + (text.length > 12 ? '…' : '');
+        }
+        startStream(lane, turn);
+      }
+      function cancelDraft(id) {
+        const found = findTurn(id); if (!found) return;
+        const { lane, turn } = found;
+        if (lane.turns.length === 1 && lane.parentRefs.length) removeLanes(new Set([lane.id]));
+        else { lane.turns = lane.turns.filter(t => t !== turn); updateMergeDock(); renderLanes(); }
+      }
+      function descendantLaneIds(rootId) {
+        const ids = new Set([rootId]);
+        let changed = true;
+        while (changed) {
+          changed = false;
+          for (const l of lanes) {
+            if (!ids.has(l.id) && (l.parentRefs || []).some(r => ids.has(r.laneId))) { ids.add(l.id); changed = true; }
+          }
+        }
+        return ids;
+      }
+      function requestDeleteLane(laneId, anchor) {
+        const lane = getLane(laneId);
+        if (!lane || !lane.parentRefs.length) return;
+        const ids = descendantLaneIds(laneId);
+        const deletedTurns = new Set();
+        lanes.forEach(l => { if (ids.has(l.id)) l.turns.forEach(t => deletedTurns.add(t.id)); });
+        let mergeRefs = 0;
+        lanes.forEach(l => {
+          if (ids.has(l.id)) return;
+          l.turns.forEach(t => { if ((t.mergeRefs || []).some(r => ids.has(r.laneId) || deletedTurns.has(r.turnId))) mergeRefs++; });
+        });
+        let msg = `将删除「${lane.code} ${lane.title}」`;
+        if (ids.size > 1) msg += `，并同时清理 ${ids.size - 1} 条子分支`;
+        if (mergeRefs) msg += `，移除 ${mergeRefs} 处相关合并引用`;
+        msg += '。此操作不可恢复。';
+        openConfirmPopover(anchor, '删除分支', msg, '删除分支', () => { removeLanes(ids); showToast('分支已删除'); });
+      }
+      function removeLanes(ids) {
+        const deletedTurns = new Set();
+        lanes.forEach(l => { if (ids.has(l.id)) l.turns.forEach(t => deletedTurns.add(t.id)); });
+        lanes = lanes.filter(l => !ids.has(l.id));
+        for (const lane of lanes) {
+          for (const turn of lane.turns) {
+            if (turn.mergeRefs) {
+              turn.mergeRefs = turn.mergeRefs.filter(r => !ids.has(r.laneId) && !deletedTurns.has(r.turnId));
+              if (!turn.mergeRefs.length) delete turn.mergeRefs;
+            }
+          }
+          lane.parentRefs = (lane.parentRefs || []).filter(r => !ids.has(r.laneId) && !deletedTurns.has(r.turnId));
+        }
+        ids.forEach(id => { selectedLaneIds.delete(id); pendingQuotes.delete(id); });
+        for (const [turnId, active] of Array.from(activeStreams.entries())) {
+          if (ids.has(active.laneId)) {
+            active.switching = true;
+            if (active.timer) { clearInterval(active.timer); active.timer = null; }
+            try { active.controller.abort(); } catch (_) { /* noop */ }
+            clearStreamRuntime(turnId, active);
+          }
+        }
+        if (mode === 'overview' && lanes.length < 2) setMode('normal');
+        updateMergeDock(); renderLanes();
+      }
+      function jumpToBranch(item) {
+        hidePopover();
+        const lane = getLane(item.laneId);
+        if (lane && lane.collapsed) { lane.collapsed = false; renderLanes(); }
+        focusLaneInNormal(item.laneId, item.turnId);
+      }
+      function openForkBadge(turnId, anchor) {
+        const items = forksForTurn(turnId);
+        if (!items.length) return;
+        if (items.length === 1) jumpToBranch(items[0]);
+        else openForkPopover(anchor, items);
+      }
+
+      /* ========================
+         MERGE DOCK / SELECTION
+         ======================== */
+      function toggleSelectLane(laneId) {
+        if (selectedLaneIds.has(laneId)) selectedLaneIds.delete(laneId);
+        else selectedLaneIds.add(laneId);
+        updateMergeDock(); renderLanes();
+      }
+      function updateMergeDock() {
+        const count = selectedLaneIds.size;
+        if (!count) { mergeDockEl.classList.remove('visible'); return; }
+        mergeDockEl.classList.add('visible');
+        mergeLabelEl.textContent = count >= 2 ? `已选 ${count} 列分支` : '再选 1 列即可合并';
+        mergeChipsEl.innerHTML = Array.from(selectedLaneIds).map(id => {
+          const l = getLane(id);
+          return l ? `<span class="bl-merge-chip">${escapeHtml(l.code)} ${escapeHtml(l.title)}</span>` : '';
+        }).join('');
+        btnRunMerge.disabled = count < 2;
+        btnRunMerge.style.opacity = count < 2 ? '0.45' : '1';
+      }
+      function hideSelPop() { selPopEl.classList.remove('visible'); pendingSel = null; }
+      document.addEventListener('mouseup', e => {
+        if (mode !== 'normal') return;
+        if (selPopEl.contains(e.target)) return;
+        setTimeout(() => {
+          const sel = window.getSelection();
+          if (!sel || sel.isCollapsed || sel.toString().trim().length < 2) { hideSelPop(); return; }
+          const text = sel.toString().trim();
+          const node = sel.anchorNode;
+          const el = node && (node.nodeType === 1 ? node : node.parentElement);
+          const aiContent = el && el.closest('[data-sel-lane]');
+          if (!aiContent) { hideSelPop(); return; }
+          const r = sel.getRangeAt(0).getBoundingClientRect();
+          if (!r || (!r.width && !r.height)) { hideSelPop(); return; }
+          pendingSel = { laneId: aiContent.dataset.selLane, turnId: aiContent.dataset.selTurn, text };
+          selPopEl.classList.add('visible');
+          // 双按钮浮条更宽：先测量再按半宽夹逼，避免贴边溢出
+          const edge = Math.max(155, selPopEl.offsetWidth / 2 + 12);
+          selPopEl.style.left = Math.min(window.innerWidth - edge, Math.max(edge, r.left + r.width / 2)) + 'px';
+          selPopEl.style.top = Math.max(54, r.top - 8) + 'px';
+        }, 10);
+      });
+      document.addEventListener('mousedown', e => { if (!selPopEl.contains(e.target)) hideSelPop(); });
+      btnBranchSel.addEventListener('click', () => {
+        if (!pendingSel) return;
+        const { laneId, turnId, text } = pendingSel;
+        hideSelPop(); window.getSelection().removeAllRanges();
+        createBranch(laneId, turnId, text);
+      });
+      btnQuoteSel.addEventListener('click', () => {
+        if (!pendingSel) return;
+        const { laneId, turnId, text } = pendingSel;
+        hideSelPop(); window.getSelection().removeAllRanges();
+        mountComposerQuote(laneId, { text, turnId });
+      });
+
+      /* ========================
+         BOARD EVENT DELEGATION
+         ======================== */
+      boardEl.addEventListener('click', e => {
+        const t = e.target;
+        const selectLane = t.closest('[data-select-lane]');
+        if (selectLane) { e.stopPropagation(); toggleSelectLane(selectLane.dataset.selectLane); return; }
+        const collapse = t.closest('[data-collapse-lane]');
+        if (collapse) {
+          const l = getLane(collapse.dataset.collapseLane);
+          if (l) { l.collapsed = true; renderLanes(); scheduleLayout(); }
+          return;
+        }
+        const expand = t.closest('[data-expand-lane]');
+        if (expand) {
+          const l = getLane(expand.dataset.expandLane);
+          if (l && l.collapsed) { l.collapsed = false; renderLanes(); scheduleLayout(); }
+          return;
+        }
+        const delLane = t.closest('[data-delete-lane]');
+        if (delLane) { requestDeleteLane(delLane.dataset.deleteLane, delLane); return; }
+        const stop = t.closest('[data-stop-turn]');
+        if (stop) { stopTurn(stop.dataset.stopTurn); return; }
+        const regen = t.closest('[data-regenerate]');
+        if (regen) { regenerateTurn(regen.dataset.regenerate); return; }
+        const fork = t.closest('[data-fork-turn]');
+        if (fork) { openForkBadge(fork.dataset.forkTurn, fork); return; }
+        const jump = t.closest('[data-jump-lane]');
+        if (jump) { e.stopPropagation(); focusLaneInNormal(jump.dataset.jumpLane, jump.dataset.jumpTurn || null); return; }
+        const branch = t.closest('[data-open-branch-lane]');
+        if (branch) { createBranch(branch.dataset.openBranchLane, branch.dataset.openBranchTurn, branch.dataset.openBranchQuote); return; }
+        const clearQuote = t.closest('[data-clear-quote]');
+        if (clearQuote) {
+          e.stopPropagation();
+          const quoteLaneId = clearQuote.dataset.clearQuote;
+          pendingQuotes.delete(quoteLaneId);
+          const bar = clearQuote.closest('.bl-composer-quote');
+          if (bar) bar.remove();
+          return;
+        }
+        const quick = t.closest('[data-quick-lane]');
+        if (quick) { sendFollowUp(quick.dataset.quickLane, quick.dataset.quickText); return; }
+        const send = t.closest('[data-send-lane]');
+        if (send) {
+          const ta = boardEl.querySelector(`[data-input-lane="${send.dataset.sendLane}"]`);
+          if (ta && ta.value.trim()) { const v = ta.value; ta.value = ''; sendFollowUp(send.dataset.sendLane, v); }
+          return;
+        }
+        const fill = t.closest('[data-fill]');
+        if (fill) {
+          const ta = boardEl.querySelector(`[data-draft="${fill.dataset.fill}"]`);
+          if (ta) { ta.value = fill.textContent; ta.dispatchEvent(new Event('input')); ta.focus(); }
+          return;
+        }
+        const submit = t.closest('[data-submit]');
+        if (submit) { submitDraft(submit.dataset.submit); return; }
+        const cancel = t.closest('[data-cancel]');
+        if (cancel) { cancelDraft(cancel.dataset.cancel); return; }
+        const emptyChip = t.closest('[data-empty-chip]');
+        if (emptyChip) {
+          const ta = boardEl.querySelector('[data-empty-input]');
+          if (ta) { ta.value = emptyChip.dataset.emptyChip; ta.focus(); }
+          return;
+        }
+        if (t.closest('[data-empty-send]')) { sendEmptyQuestion(); return; }
+        const emptyLogin = t.closest('[data-desktop-login]');
+        if (emptyLogin) { startDesktopLogin(emptyLogin.dataset.consent === '1'); return; }
+        if (t.closest('[data-desktop-login-cancel]')) { cancelDesktopLogin(); return; }
+        if (t.closest('[data-load-example]')) {
+          clearAllStreamRuntimes();
+          lanes = createExampleLanes(); selectedLaneIds.clear(); pendingQuotes.clear();
+          chatTitle = 'AI 智能眼镜调研树 · 示例'; updateTitleUI();
+          if (mode === 'overview') setMode('normal');
+          renderLanes(); updateMergeDock(); showToast('已载入示例调研树'); return;
+        }
+        const laneEl = t.closest('.bl-lane');
+        if (laneEl && mode === 'overview' && !t.closest('button, input, select')) focusLaneInNormal(laneEl.dataset.laneId);
+      });
+      boardEl.addEventListener('input', e => {
+        const draft = e.target.closest('[data-draft]');
+        if (draft) {
+          const id = draft.dataset.draft, found = findTurn(id);
+          if (found) found.turn.user = draft.value;
+          const btn = boardEl.querySelector(`[data-submit="${id}"]`);
+          if (btn) btn.disabled = !draft.value.trim();
+          queueSave(); scheduleLayout();
+        }
+      });
+      boardEl.addEventListener('change', e => {
+        const t = e.target;
+        const model = t.closest('[data-model-lane]');
+        if (model) {
+          const l = getLane(model.dataset.modelLane);
+          if (l) { l.model = model.value; showToast(l.code + ' 已切换为 ' + engineLabel(l.model)); queueSave(); }
+          return;
+        }
+        const draftEngine = t.closest('[data-draft-engine]');
+        if (draftEngine) { const f = findTurn(draftEngine.dataset.draftEngine); if (f) f.turn.engine = draftEngine.value; return; }
+        const switchEngine = t.closest('[data-switch-stream-engine]');
+        if (switchEngine) {
+          const next = switchEngine.value;
+          if (next && isReady(next)) switchStreamEngine(switchEngine.dataset.switchStreamEngine, next);
+          return;
+        }
+        const retry = t.closest('[data-retry-engine]');
+        if (retry) { const f = findTurn(retry.dataset.retryEngine); if (f) { f.turn.engine = retry.value; f.turn.error = null; f.turn.stopped = false; startStream(f.lane, f.turn); } return; }
+        const rename = t.closest('[data-rename-lane]');
+        if (rename) {
+          const l = getLane(rename.dataset.renameLane);
+          if (l && rename.value.trim()) { l.title = rename.value.trim(); queueSave(); updateMergeDock(); }
+          else rename.value = l ? l.title : '';
+          return;
+        }
+        const emptyEngine = t.closest('[data-empty-engine]');
+        if (emptyEngine && lanes[0]) { lanes[0].model = emptyEngine.value; queueSave(); }
+      });
+      boardEl.addEventListener('keydown', e => {
+        // 中文输入法防误发：全部可回车提交的输入框统一拦截
+        if (e.isComposing || e.keyCode === 229) return;
+        const t = e.target;
+        const draft = t.closest('[data-draft]');
+        if (draft) {
+          if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitDraft(draft.dataset.draft); }
+          else if (e.key === 'Escape') { e.preventDefault(); cancelDraft(draft.dataset.draft); }
+          return;
+        }
+        const input = t.closest('[data-input-lane]');
+        if (input) {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            const v = input.value; input.value = '';
+            sendFollowUp(input.dataset.inputLane, v);
+          }
+          return;
+        }
+        const empty = t.closest('[data-empty-input]');
+        if (empty) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendEmptyQuestion(); } return; }
+        const rename = t.closest('[data-rename-lane]');
+        if (rename) {
+          if (e.key === 'Enter') { e.preventDefault(); rename.blur(); }
+          else if (e.key === 'Escape') { e.preventDefault(); const l = getLane(rename.dataset.renameLane); rename.value = l ? l.title : ''; rename.blur(); }
+        }
+      });
+
+      /* ========================
+         TITLE / SESSION / EXPORT
+         ======================== */
+      function updateTitleUI() {
+        chatTitleEl.textContent = chatTitle;
+        if (chatTitleInputEl.hidden === false) chatTitleInputEl.value = chatTitle;
+        const opt = picker.selectedOptions[0];
+        if (opt && opt.text !== chatTitle) opt.text = chatTitle;
+      }
+      function beginTitleEdit() {
+        if (!ready) return;
+        chatTitleEl.hidden = true; chatTitleInputEl.hidden = false;
+        chatTitleInputEl.value = chatTitle;
+        chatTitleInputEl.focus(); chatTitleInputEl.select();
+      }
+      function commitTitleEdit(save) {
+        if (chatTitleInputEl.hidden) return;
+        const value = chatTitleInputEl.value.trim();
+        chatTitleInputEl.hidden = true; chatTitleEl.hidden = false;
+        if (save && value && value !== chatTitle) { chatTitle = value; updateTitleUI(); queueSave(); }
+        else chatTitleInputEl.value = chatTitle;
+      }
+      chatTitleEl.addEventListener('click', beginTitleEdit);
+      chatTitleInputEl.addEventListener('keydown', e => {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'Enter') { e.preventDefault(); commitTitleEdit(true); }
+        else if (e.key === 'Escape') { e.preventDefault(); commitTitleEdit(false); }
+      });
+      chatTitleInputEl.addEventListener('blur', () => commitTitleEdit(true));
+
+      function api(path, data) {
+        const options = data ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {};
+        return fetch(path, options).then(async response => {
+          const result = await response.json();
+          if (!response.ok) throw Error(result.error || '操作失败');
+          return result;
+        });
+      }
+      async function listChats() {
+        const list = await api('/sessions');
+        picker.replaceChildren(...list.map(x => new Option(x.title, x.id)));
+        picker.value = chatId;
+      }
+      function payload() {
+        const clone = lanes.map(l => Object.assign({}, l, {
+          turns: l.turns.map(t => { const copy = Object.assign({}, t); delete copy.streaming; delete copy.typing; return copy; })
+        }));
+        return JSON.stringify({ title: chatTitle, lanes: clone });
+      }
+      function queueSave() {
+        if (!ready || queued || saved === payload()) return;
+        queued = true;
+        status.textContent = '保存中';
+        pending = pending.then(async () => {
+          queued = false;
+          const snapshot = payload();
+          if (snapshot === saved) return;
+          const result = await api('/save', Object.assign({ id: chatId, revision }, JSON.parse(snapshot)));
+          revision = result.revision; saved = snapshot;
+          status.textContent = '已保存';
+          if (picker.selectedOptions[0] && picker.selectedOptions[0].text !== chatTitle) await listChats();
+        }).catch(error => { status.textContent = '保存失败'; showToast(error.message); });
+      }
+      async function navigate(id) {
+        if (activeStreams.size || lanes.some(l => l.turns.some(t => t.streaming))) {
+          picker.value = chatId; showToast('回答完成后即可切换'); return;
+        }
+        queueSave(); await pending;
+        if (saved !== payload()) return;
+        clearAllStreamRuntimes();
+        pendingQuotes.clear();
+        location.hash = id; location.reload();
+      }
+      picker.onchange = () => navigate(picker.value);
+      newChatBtn.onclick = () => navigate('new');
+      deleteChatBtn.onclick = () => {
+        if (!ready) return;
+        openConfirmPopover(deleteChatBtn, '删除会话',
+          `将删除「${chatTitle}」及其全部分支，且不可恢复。`, '删除会话', async () => {
+            await pending;
+            try {
+              await api('/save', { id: chatId, revision, delete: true });
+              clearAllStreamRuntimes();
+              ready = false; location.hash = ''; location.reload();
+            } catch (error) { showToast(error.message); }
+          });
+      };
+      function syncStandaloneHeight() {
+        if (window.self === window.top) {
+          appEl.classList.add('is-standalone');
+          appEl.style.height = window.innerHeight + 'px';
+        }
+      }
+      async function ensureSaved() {
+        queueSave(); await pending;
+        return saved === payload();
+      }
+      async function copyToClipboard(text) {
+        try { await navigator.clipboard.writeText(text); return true; }
+        catch (_) {
+          const ta = document.createElement('textarea');
+          ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+          document.body.appendChild(ta); ta.select();
+          let ok = false;
+          try { ok = document.execCommand('copy'); } catch (_) { /* noop */ }
+          ta.remove(); return ok;
+        }
+      }
+      async function exportMarkdown() {
+        hidePopover();
+        if (!await ensureSaved()) { showToast('保存失败，无法导出'); return; }
+        try {
+          const res = await fetch('/export/' + encodeURIComponent(chatId) + '?format=md');
+          if (!res.ok) throw new Error('导出失败，请稍后重试');
+          const ok = await copyToClipboard(await res.text());
+          showToast(ok ? '已复制 Markdown 笔记' : '复制失败，请检查剪贴板权限');
+        } catch (error) { showToast(error.message); }
+      }
+      function exportReadPage() {
+        hidePopover();
+        ensureSaved().then(async ok => {
+          if (!ok) { showToast('保存失败，无法打开'); return; }
+          if (DESKTOP) {
+            try {
+              await window.chatbranchDesktop.invoke('desktop:exportRead', { id: chatId });
+              showToast('已导出离线阅读页并用系统默认应用打开');
+            } catch (error) { showToast(error.message || '打开失败'); }
+            return;
+          }
+          window.open('/read/' + encodeURIComponent(chatId), '_blank', 'noopener');
+        });
+      }
+      window.addEventListener('beforeunload', e => {
+        clearAllStreamRuntimes();
+        if (ready && payload() !== saved) { e.preventDefault(); e.returnValue = ''; }
+      });
+
+      /* ========================
+         GLOBAL CONTROLS
+         ======================== */
+      btnNormal.addEventListener('click', () => setMode('normal'));
+      btnOverview.addEventListener('click', () => setMode('overview'));
+      btnCancelMerge.addEventListener('click', () => { selectedLaneIds.clear(); updateMergeDock(); renderLanes(); });
+      btnRunMerge.addEventListener('click', mergeSelectedLanes);
+      window.addEventListener('keydown', e => {
+        const tag = (e.target && e.target.tagName) || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'g' || e.key === 'G') { e.preventDefault(); setMode(mode === 'normal' ? 'overview' : 'normal'); }
+        else if (e.key === 'Escape' && mode === 'overview') setMode('normal');
+      });
+      window.addEventListener('resize', () => { syncStandaloneHeight(); scheduleLayout(); });
+      boardEl.addEventListener('load', event => { if (event.target.tagName === 'IMG') scheduleLayout(); }, true);
+
+      /* ========================
+         INIT
+         ======================== */
+      async function init() {
+        clearAllStreamRuntimes();
+        pendingQuotes.clear();
+        ensureDesktopChrome();
+        await loadEngines(false);
+        const list = await api('/sessions');
+        const key = location.hash.slice(1) || list[0] && list[0].id;
+        if (key && key !== 'new') {
+          const record = await api('/session/' + key);
+          chatId = record.id; chatTitle = record.title; revision = record.revision; lanes = record.lanes || [];
+          for (const lane of lanes) {
+            lane.collapsed = !!lane.collapsed;
+            lane.model = resolveEngineId(lane.model);
+            for (const turn of lane.turns) {
+              if (turn.typing || turn.streaming) { turn.typing = false; turn.streaming = false; turn.stopped = true; }
+            }
+          }
+          saved = payload();
+        } else {
+          chatId = (window.crypto && window.crypto.randomUUID) ? window.crypto.randomUUID() : newId('session');
+          chatTitle = DEFAULT_TITLE;
+          lanes = [{ id: 'lane-root', code: '01', title: '主线', model: resolveEngineId(defaultEngine), parentRefs: [], originQuote: '', isMerge: false, quickPrompts: [], collapsed: false, turns: [] }];
+        }
+        history.replaceState(null, '', '#' + chatId);
+        ready = true; status.textContent = '已保存'; updateTitleUI();
+        renderLanes(); updateMergeDock(); await pending; await listChats();
+        if (DESKTOP && accountState.planEnabled) maybePlanWelcome();
+        document.fonts.ready.then(scheduleLayout);
+      }
+      syncStandaloneHeight();
+      init().catch(error => { status.textContent = '打开失败'; showToast(error.message); });
+      window.branchLanesDebug = {
+        get lanes() { return lanes; },
+        get geometry() { return geometry; },
+        get activeStreams() { return Array.from(activeStreams.keys()); },
+        get engines() { return engineList; },
+        layout: layoutSpacersAndLines
+      };
+    })();
+  </script>
+</body>
+</html>

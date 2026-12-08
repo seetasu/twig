@@ -1,0 +1,33 @@
+# User data and credentials
+会话记录/
+**/accounts.json
+**/providers.json
+**/host-id
+**/.env
+**/.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+*.log
+logs/
+**/logs/
+exports/
+autosave/
+# Dependencies and generated artifacts
+**/node_modules/
+**/__pycache__/
+*.pyc
+desktop/build*/
+desktop/dist/
+desktop/releases*/
+desktop/baseline/
+desktop/helper/keychain-helper
+*.dmg
+*.app/
+# Local tooling and evidence
+.DS_Store
+.vscode/
+**/evidence/
+tmp/
+temp/
